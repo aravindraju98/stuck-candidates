@@ -1,0 +1,21 @@
+Wrote 45 files to tests/fixtures/cases/
+PASS  drop zone can be reached and used with the keyboard
+PASS  older export: a clear warning with a one-click fix
+PASS  the fix sets the date and the warning goes away
+PASS  side bar shows progress through the Monday job
+PASS  checks are folded into one calm line
+PASS  job urgency is folded away until needed
+PASS  days over the limit are coloured: amber when a little over, red when well over
+PASS  arrow keys move between managers and keep the focus
+PASS  changing a job keeps the keyboard focus on that dropdown
+PASS  the folded job box says what changed and stays open
+PASS  after Open in email the next steps stay on screen (no vanishing toast)  -> The full list is copied.
+PASS  the email link carries the address and subject
+PASS  "I've sent it" updates the progress and marks the manager
+PASS  the header shows it too, and the primary button steps back
+PASS  it can be undone
+PASS  a manager with nothing stuck gets a calm message, not email buttons
+PASS  no progress bar when nobody needs an email
+PASS  dropping a file anywhere on the report screen loads it
+PASS  the drop overlay is gone afterwards
+No browser errors or warnings.

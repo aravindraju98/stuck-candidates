@@ -1,0 +1,21 @@
+{
+  "name": "stuck-candidates",
+  "version": "1.0.0",
+  "description": "Turns the weekly Discovered applicant export into each hiring manager's list of stuck candidates.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node build/build.js",
+    "test": "node --test tests/",
+    "make-fixtures": "node tests/make-fixtures.js",
+    "demo": "node tests/make-demo.js && node cli/stuck.js out/demo-export.csv --as-of 2026-11-30 --urgency out/job_urgency.txt --out out/demo",
+    "benchmark": "node --expose-gc tests/benchmark.js",
+    "benchmark:browser": "node tests/benchmark-browser.mjs",
+    "make-big-file": "node tests/make-big-file.js",
+    "test:ui": "node tests/ui-check.mjs",
+    "pretest": "node tests/make-fixtures.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,2098 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- No network access at all: the page cannot send your data anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>Stuck Candidates</title>
+<style>
+:root {
+  --ink: #1b1f23;
+  --muted: #5b6470;
+  --line: #dde1e6;
+  --bg: #f5f6f8;
+  --card: #ffffff;
+  --accent: #1f5fbf;
+  --accent-dark: #174a96;
+  --danger: #b42318;
+  --warn-bg: #fff7e0;
+  --warn-line: #f0d98a;
+  --ok: #1a7f4b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  font-size: 14px;
+  line-height: 1.45;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid #8ab4ff; outline-offset: 2px; }
+
+.topbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+  padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 5;
+}
+.topbar h1 { font-size: 18px; margin: 0; }
+.topbar .file { color: var(--muted); }
+.topbar .spacer { flex: 1; }
+.topbar label { color: var(--muted); display: flex; align-items: center; gap: 6px; }
+
+.btn {
+  border: 1px solid #c3c9d1; background: #fff; border-radius: 6px;
+  padding: 7px 12px; font-weight: 600;
+}
+.btn:hover { background: #f1f4f8; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { background: var(--accent-dark); }
+.btn.small { padding: 4px 9px; font-weight: 500; font-size: 13px; }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }
+
+input[type=text], input[type=email], input[type=date], select {
+  border: 1px solid #c3c9d1; border-radius: 6px; padding: 6px 8px; background: #fff;
+}
+
+/* start screen */
+.start { max-width: 760px; margin: 40px auto; padding: 0 20px; }
+.start h1 { font-size: 26px; margin: 0 0 6px; }
+.start p.lead { color: var(--muted); font-size: 15px; margin: 0 0 22px; }
+.drop {
+  border: 2px dashed #9aa6b6; border-radius: 12px; background: #fff;
+  padding: 44px 20px; text-align: center; transition: background .15s, border-color .15s;
+}
+.drop.over, .drop:hover { background: #f3f8ff; border-color: var(--accent); }
+.drop { cursor: pointer; }
+.drop .big { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+.drop .or { color: var(--muted); margin: 10px 0; }
+.privacy { margin-top: 14px; color: var(--muted); font-size: 13px; }
+.steps { margin: 26px 0 0; padding-left: 20px; color: var(--muted); }
+
+.error {
+  margin: 16px 0; padding: 12px 14px; border-radius: 8px;
+  background: #fdecea; border: 1px solid #f3b8b2; color: #7a1a12;
+}
+.error strong { display: block; margin-bottom: 2px; }
+
+/* report */
+.layout { display: grid; grid-template-columns: 300px 1fr; gap: 0; align-items: start; }
+.side {
+  padding: 16px; border-right: 1px solid var(--line); background: #fbfbfc;
+  position: sticky; top: 57px; height: calc(100vh - 57px); overflow-y: auto;
+}
+.side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; }
+.side h2:first-child { margin-top: 0; }
+.mgr {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  text-align: left; border: 1px solid transparent; background: transparent;
+  padding: 8px 10px; border-radius: 8px; margin-bottom: 2px;
+}
+.mgr:hover { background: #eef1f5; }
+.mgr[aria-current=true] { background: #e3edff; border-color: #b9d0ff; }
+.mgr .nm { font-weight: 600; }
+.mgr .sub { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.badge {
+  min-width: 28px; text-align: center; border-radius: 999px; padding: 2px 8px;
+  font-weight: 700; background: #fde4e1; color: var(--danger);
+}
+.badge.zero { background: #e4f4ea; color: var(--ok); }
+.jobrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 5px 0; }
+.jobrow span { overflow: hidden; text-overflow: ellipsis; }
+.ledger { font-size: 13px; color: var(--muted); }
+.ledger .good { color: var(--ok); font-weight: 600; }
+.ledger .bad { color: var(--danger); font-weight: 700; }
+.side .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.hint { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+
+.main { padding: 18px 24px 60px; min-width: 0; }
+.main h2.mname { margin: 0; font-size: 22px; }
+.main .meta { color: var(--muted); margin: 2px 0 12px; }
+.actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 16px;
+}
+.actions label { font-weight: 600; }
+.actions input[type=email] { width: 260px; max-width: 100%; }
+.actions .state { font-size: 12px; color: var(--muted); }
+.actions .state.ok { color: var(--ok); }
+.actions .state.bad { color: var(--danger); }
+.actions .gap { width: 100%; height: 0; }
+.sheet { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; overflow-x: auto; }
+
+.notes {
+  background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px;
+  padding: 8px 14px; margin-bottom: 14px;
+}
+.notes summary { cursor: pointer; font-weight: 600; }
+.notes h3 { margin: 12px 0 2px; font-size: 14px; }
+.notes ul { margin: 2px 0 0; padding-left: 20px; max-height: 180px; overflow: auto; }
+.notes .info { color: var(--muted); }
+.banner {
+  background: #eaf2ff; border: 1px solid #b9d0ff; border-radius: 10px; padding: 8px 14px; margin-bottom: 14px;
+}
+.toast {
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+  background: #1b1f23; color: #fff; padding: 10px 16px; border-radius: 8px; max-width: 90vw;
+  box-shadow: 0 4px 16px rgba(0,0,0,.25); z-index: 10;
+}
+
+@media (max-width: 800px) {
+  .layout { grid-template-columns: 1fr; }
+  .side { border-right: 0; border-bottom: 1px solid var(--line); min-height: 0; }
+}
+@media print {
+  .side, .topbar, .actions, .notes, .banner, .toast { display: none !important; }
+  .layout { display: block; }
+  .sheet { border: 0; padding: 0; }
+  body { background: #fff; }
+}
+
+/* ---- v1.1 additions ---- */
+.btn.ghost { border-color: transparent; background: transparent; color: var(--muted); font-weight: 500; }
+.btn.ghost:hover { background: #eef1f5; color: var(--ink); }
+.actions .spacer { flex: 1; }
+.actions.quiet { color: var(--muted); background: transparent; border-style: dashed; }
+.head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pill { border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; background: #eef1f5; color: var(--muted); }
+.pill.good { background: #e4f4ea; color: var(--ok); }
+
+.progress { margin-bottom: 16px; }
+.progress .ptext { font-weight: 600; margin-bottom: 5px; }
+.progress .bar { height: 8px; border-radius: 99px; background: #e3e7ec; overflow: hidden; }
+.progress .bar span { display: block; height: 100%; background: var(--ok); transition: width .25s; }
+
+.mgr .sentmark { display: block; color: var(--ok); font-size: 12px; font-weight: 600; }
+
+.box { border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 6px 10px; margin-bottom: 8px; }
+.box > summary { cursor: pointer; font-weight: 600; padding: 3px 0; list-style-position: inside; }
+.box .sumnote { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 8px; }
+.box.alarm { border-color: #f3b8b2; background: #fdecea; }
+.box[open] > summary { margin-bottom: 4px; }
+.ledger-list { margin: 2px 0 4px; padding-left: 18px; color: var(--muted); }
+
+.steps-panel {
+  background: #f1f8f3; border: 1px solid #b8dcc4; border-radius: 10px; padding: 12px 16px; margin-bottom: 16px;
+}
+.steps-panel ol { margin: 0 0 10px; padding-left: 20px; }
+.steps-panel li { margin: 3px 0; }
+.steps-panel li.done::marker { color: var(--ok); font-weight: 700; }
+.steps-panel li.warn { color: var(--danger); font-weight: 600; }
+.steps-panel .row { display: flex; gap: 8px; }
+
+.banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; justify-content: space-between; }
+.banner span { flex: 1 1 420px; }
+
+body.dragging::after {
+  content: 'Drop the file to use it'; position: fixed; inset: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(31, 95, 191, .88); color: #fff; font-size: 26px; font-weight: 600;
+}
+.drop:focus-visible { outline: 3px solid #8ab4ff; outline-offset: 3px; }
+
+@media (max-width: 800px) {
+  .side { position: static; height: auto; }
+  .topbar { position: static; }
+}
+@media print {
+  .steps-panel { display: none !important; }
+}
+
+</style>
+</head>
+<body>
+<div id="app"></div>
+<noscript>This page needs JavaScript turned on to read your file. Nothing is sent anywhere.</noscript>
+<script>
+(function () {
+"use strict";
+// ---- core/errors.js ----
+// A problem the user can fix (wrong file, missing column...). The message is plain English.
+class UserError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'UserError';
+    this.code = code;
+  }
+}
+
+// ---- core/text.js ----
+// Small text helpers shared by every step.
+
+// Tidy a cell: odd spaces -> normal, invisible characters removed, runs of spaces collapsed.
+function cleanText(value) {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/[​-‍⁠﻿]/g, '')
+    .replace(/[   \t\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Values people type when they mean "nothing here".
+const BLANK_LIKE = new Set(['', 'n/a', 'na', 'none', 'null', 'nil', '-', '--', 'tbd', 'unknown', '?']);
+
+function isBlankLike(value) {
+  return BLANK_LIKE.has(cleanText(value).toLowerCase());
+}
+
+// Key used to compare names, jobs and statuses: case and spacing do not matter.
+function keyOf(value) {
+  return cleanText(value).toLowerCase();
+}
+
+function plural(n, one, many) {
+  return n === 1 ? one : many || one + 's';
+}
+
+// ---- core/input.js ----
+
+
+// Turn the raw bytes of a file into text. Refuses files that are clearly not CSV.
+// Returns { text, encoding }.
+function decodeBytes(bytes) {
+  if (!bytes || bytes.length === 0) {
+    throw new UserError('empty', 'The file is empty. Export the applicants from Discovered again and make sure the file has data in it.');
+  }
+  const b = bytes;
+  if (b[0] === 0x50 && b[1] === 0x4b) {
+    throw new UserError('excel', 'This looks like an Excel file (or another zipped file), not a CSV. In Excel choose File > Save As > "CSV (Comma delimited)" and drop the new file in.');
+  }
+  if (b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0) {
+    throw new UserError('excel', 'This looks like an old Excel file (.xls), not a CSV. In Excel choose File > Save As > "CSV (Comma delimited)" and drop the new file in.');
+  }
+  if (b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) {
+    throw new UserError('pdf', 'This is a PDF, not a CSV export. Export the applicants from Discovered as a CSV file.');
+  }
+
+  if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) {
+    return { text: new TextDecoder('utf-8').decode(b.subarray(3)), encoding: 'UTF-8' };
+  }
+  if (b[0] === 0xff && b[1] === 0xfe) {
+    return { text: new TextDecoder('utf-16le').decode(b.subarray(2)), encoding: 'UTF-16' };
+  }
+  if (b[0] === 0xfe && b[1] === 0xff) {
+    return { text: new TextDecoder('utf-16be').decode(b.subarray(2)), encoding: 'UTF-16' };
+  }
+
+  // A zero byte in a text file means it is a binary file.
+  const scan = Math.min(b.length, 4096);
+  for (let i = 0; i < scan; i++) {
+    if (b[i] === 0) {
+      throw new UserError('binary', 'This does not look like a text/CSV file. Export the applicants from Discovered as a CSV file.');
+    }
+  }
+
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(b), encoding: 'UTF-8' };
+  } catch (e) {
+    return { text: new TextDecoder('windows-1252').decode(b), encoding: 'Windows-1252' };
+  }
+}
+
+// ---- core/csv.js ----
+// A small, forgiving CSV reader. Handles quotes, line breaks inside quotes,
+// different separators (comma, semicolon, tab, pipe) and Excel's "sep=;" first line.
+
+const CANDIDATES = [',', ';', '\t', '|'];
+
+// Guess the separator from the first line (ignoring anything inside quotes).
+function detectDelimiter(text) {
+  const counts = { ',': 0, ';': 0, '\t': 0, '|': 0 };
+  let inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') inQ = !inQ;
+    else if (!inQ) {
+      if (c === '\n' || c === '\r') break;
+      if (c in counts) counts[c]++;
+    }
+  }
+  let best = ',';
+  let bestCount = 0;
+  for (const d of CANDIDATES) {
+    if (counts[d] > bestCount) {
+      best = d;
+      bestCount = counts[d];
+    }
+  }
+  return best;
+}
+
+// Returns { delimiter, records: [{ line, cells }], blankLines, unterminatedQuote }.
+// `line` is the line number in the file where the record starts (header is line 1),
+// which matches the row numbers the user sees in Excel.
+function parseCsv(text) {
+  let delimiter = null;
+  const sep = /^sep=(.)\r?\n/i.exec(text);
+  if (sep) {
+    delimiter = sep[1];
+    text = text.slice(sep[0].length);
+  }
+  if (!delimiter) delimiter = detectDelimiter(text);
+
+  const records = [];
+  let blankLines = 0;
+  let row = [];
+  let field = '';
+  let inQ = false;
+  let line = 1;
+  let recLine = 1;
+  const n = text.length;
+  let i = 0;
+
+  const pushRecord = () => {
+    row.push(field);
+    field = '';
+    // skip lines that are completely empty
+    let blank = true;
+    for (let k = 0; k < row.length; k++) {
+      if (row[k].trim() !== '') {
+        blank = false;
+        break;
+      }
+    }
+    if (!blank) records.push({ line: recLine, cells: row });
+    else blankLines++;
+    row = [];
+  };
+
+  while (i < n) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 2;
+          continue;
+        }
+        inQ = false;
+        i++;
+        continue;
+      }
+      if (c === '\n') line++;
+      field += c;
+      i++;
+      continue;
+    }
+    if (c === '"' && field === '') {
+      inQ = true;
+      i++;
+      continue;
+    }
+    if (c === delimiter) {
+      row.push(field);
+      field = '';
+      i++;
+      continue;
+    }
+    if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      pushRecord();
+      line++;
+      recLine = line;
+      i++;
+      continue;
+    }
+    field += c;
+    i++;
+  }
+  if (field !== '' || row.length > 0) pushRecord();
+
+  return { delimiter, records, blankLines, unterminatedQuote: inQ };
+}
+
+function delimiterName(d) {
+  return { ',': 'commas', ';': 'semicolons', '\t': 'tabs', '|': 'pipes' }[d] || 'commas';
+}
+
+// ---- core/columns.js ----
+
+
+
+// Columns are found by their heading, never by position.
+// Each field lists the headings we accept (case, spaces and punctuation ignored).
+const FIELDS = {
+  name: { label: 'Candidate Name', required: true, aliases: ['candidatename', 'name', 'candidate', 'fullname', 'applicant', 'applicantname'] },
+  email: { label: 'Email', required: false, aliases: ['email', 'emailaddress', 'candidateemail', 'applicantemail'] },
+  job: { label: 'Job Title', required: true, aliases: ['jobtitle', 'job', 'position', 'role', 'jobname', 'positiontitle'] },
+  manager: { label: 'Hiring Manager', required: true, aliases: ['hiringmanager', 'manager', 'hm', 'hiringmanagername'] },
+  status: { label: 'Status', required: true, aliases: ['status', 'stage', 'currentstatus', 'applicationstatus', 'candidatestatus'] },
+  date: { label: 'Status Date', required: true, aliases: ['statusdate', 'statuschangedate', 'statusupdated', 'dateofstatus', 'lastupdated', 'statuschanged'] },
+  score: { label: 'Assessment Score', required: false, aliases: ['assessmentscore', 'score', 'assessmentresult'] },
+};
+
+function squash(heading) {
+  return cleanText(heading).toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+// headerCells: the first row of the file.
+// Returns { index: {name: 3, ...}, unknown: ['Source'], duplicates: ['Email'], missingOptional: ['Assessment Score'] }
+function mapColumns(headerCells) {
+  const index = {};
+  const duplicates = [];
+  const claimed = new Set();
+
+  headerCells.forEach((raw, i) => {
+    const key = squash(raw);
+    if (!key) return;
+    for (const [field, def] of Object.entries(FIELDS)) {
+      if (def.aliases.includes(key)) {
+        if (field in index) duplicates.push(cleanText(raw));
+        else index[field] = i;
+        claimed.add(i);
+        return;
+      }
+    }
+  });
+
+  const missing = Object.entries(FIELDS)
+    .filter(([f, def]) => def.required && !(f in index))
+    .map(([, def]) => def.label);
+  if (missing.length) {
+    const found = headerCells.map(cleanText).filter(Boolean).join(', ') || '(none)';
+    throw new UserError(
+      'missing_columns',
+      `The file is missing ${missing.length === 1 ? 'a required column' : 'required columns'}: ${missing.join(', ')}. ` +
+        `The columns I found are: ${found}. Check that you exported the applicant list with these columns.`
+    );
+  }
+
+  const unknown = [];
+  headerCells.forEach((raw, i) => {
+    const text = cleanText(raw);
+    if (!claimed.has(i) && text) unknown.push(text);
+  });
+
+  const missingOptional = Object.entries(FIELDS)
+    .filter(([f, def]) => !def.required && !(f in index))
+    .map(([, def]) => def.label);
+
+  return { index, unknown, duplicates, missingOptional };
+}
+
+// ---- core/dates.js ----
+
+
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+
+function pad(n) {
+  return String(n).padStart(2, '0');
+}
+
+function isRealDate(y, m, d) {
+  if (y < 1990 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function make(y, m, d) {
+  return isRealDate(y, m, d) ? `${y}-${pad(m)}-${pad(d)}` : null;
+}
+
+function fullYear(y) {
+  return y < 100 ? 2000 + y : y;
+}
+
+const RE_ISO = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s,].*)?$/;
+const RE_NUM = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?:[T\s,].*)?$/;
+const RE_DMY_TEXT = /^(?:[A-Za-z]{3,9},?\s+)?(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]+([A-Za-z]{3,9})\.?[\s\-/.,]+(\d{4}|\d{2})(?:[T\s,].*)?$/;
+const RE_MDY_TEXT = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?:[T\s,].*)?$/;
+const RE_SERIAL = /^(\d{5})(?:\.\d+)?$/;
+
+// Look at every slash/dash date in the file to decide whether it is month/day or day/month.
+// A value like 11/25/2026 can only be month/day. 25/11/2026 can only be day/month.
+// Returns { order: 'MDY' | 'DMY', proofMDY, proofDMY, ambiguousCount, assumed }.
+function inferOrder(rawDates) {
+  let proofMDY = 0;
+  let proofDMY = 0;
+  let ambiguousCount = 0;
+  for (const raw of rawDates) {
+    const m = RE_NUM.exec(cleanText(raw));
+    if (!m) continue;
+    const a = +m[1];
+    const b = +m[2];
+    if (a > 12 && b <= 12) proofDMY++;
+    else if (b > 12 && a <= 12) proofMDY++;
+    else if (a <= 12 && b <= 12 && a !== b) ambiguousCount++;
+  }
+  let order = 'MDY';
+  let assumed = false;
+  if (proofDMY > proofMDY) order = 'DMY';
+  else if (proofDMY === proofMDY) assumed = ambiguousCount > 0; // no proof either way: we are guessing
+  return { order, proofMDY, proofDMY, ambiguousCount, assumed };
+}
+
+// Read one date. Returns { iso: 'YYYY-MM-DD', ambiguous } or { error: true }.
+function parseDate(raw, order = 'MDY') {
+  const s = cleanText(raw);
+  if (!s) return { error: true };
+  let m;
+
+  if ((m = RE_ISO.exec(s))) {
+    const iso = make(+m[1], +m[2], +m[3]);
+    return iso ? { iso, ambiguous: false } : { error: true };
+  }
+
+  if ((m = RE_NUM.exec(s))) {
+    const a = +m[1];
+    const b = +m[2];
+    const y = fullYear(+m[3]);
+    let month;
+    let day;
+    let ambiguous = false;
+    if (a > 12) {
+      day = a;
+      month = b;
+    } else if (b > 12) {
+      month = a;
+      day = b;
+    } else {
+      ambiguous = a !== b;
+      if (order === 'DMY') {
+        day = a;
+        month = b;
+      } else {
+        month = a;
+        day = b;
+      }
+    }
+    const iso = make(y, month, day);
+    return iso ? { iso, ambiguous } : { error: true };
+  }
+
+  if ((m = RE_DMY_TEXT.exec(s))) {
+    const month = MONTHS[m[2].slice(0, 3).toLowerCase()];
+    const iso = month ? make(fullYear(+m[3]), month, +m[1]) : null;
+    return iso ? { iso, ambiguous: false } : { error: true };
+  }
+
+  if ((m = RE_MDY_TEXT.exec(s))) {
+    const month = MONTHS[m[1].slice(0, 3).toLowerCase()];
+    const iso = month ? make(+m[3], month, +m[2]) : null;
+    return iso ? { iso, ambiguous: false } : { error: true };
+  }
+
+  if ((m = RE_SERIAL.exec(s))) {
+    // Excel stores dates as a day count from 30 Dec 1899.
+    const serial = +m[1];
+    if (serial >= 25000 && serial <= 80000) {
+      const dt = new Date(Date.UTC(1899, 11, 30) + serial * 86400000);
+      const iso = make(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+      return iso ? { iso, ambiguous: false } : { error: true };
+    }
+  }
+
+  return { error: true };
+}
+
+function dayNumber(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 86400000);
+}
+
+// Whole days from isoA to isoB (positive when B is later).
+function daysBetween(isoA, isoB) {
+  return dayNumber(isoB) - dayNumber(isoA);
+}
+
+function todayIso(now = new Date()) {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function isIsoDate(s) {
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && make(+s.slice(0, 4), +s.slice(5, 7), +s.slice(8, 10)) === s;
+}
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// 2026-11-30 -> "30 Nov 2026" (unambiguous for readers everywhere).
+function prettyDate(iso) {
+  if (!isIsoDate(iso)) return iso || '';
+  return `${+iso.slice(8, 10)} ${MONTH_NAMES[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
+}
+
+// ---- core/rules.js ----
+
+
+// THE RULES. This is the one place that says what "stuck" means.
+// A new customer with different rules changes this table, not the engine.
+
+const URGENCIES = ['urgent', 'standard', 'relaxed'];
+const DEFAULT_URGENCY = 'standard';
+
+const URGENCY_LABELS = { urgent: 'Urgent', standard: 'Standard', relaxed: 'Relaxed' };
+
+// Order matters: later in the list = further along the hiring process.
+// limits = days allowed in this status before the candidate counts as stuck.
+const STATUS_RULES = [
+  {
+    name: 'New candidate',
+    aliases: ['new candidate', 'new', 'applied', 'new applicant'],
+    limits: { urgent: 3, standard: 7, relaxed: 10 },
+    reason: 'Application not reviewed',
+    action: 'Review it, then move it forward or reject',
+  },
+  {
+    name: 'Send Assessment',
+    aliases: ['send assessment', 'assessment to send'],
+    limits: { urgent: 3, standard: 7, relaxed: 10 },
+    reason: 'Assessment still pending',
+    action: 'Send it, or nudge the candidate to finish',
+  },
+  {
+    name: 'Assessment Completed',
+    aliases: ['assessment completed', 'assessment complete', 'completed assessment'],
+    limits: { urgent: 1, standard: 2, relaxed: 4 },
+    reason: 'Finished the assessment and nobody has followed up',
+    action: 'Review the score and call the candidate',
+  },
+  {
+    name: 'Interview Requested',
+    aliases: ['interview requested', 'interview invited', 'invited to interview'],
+    limits: { urgent: 2, standard: 3, relaxed: 5 },
+    reason: 'Invited to interview but never booked',
+    action: 'Send a reminder or call to book a time',
+  },
+  {
+    name: 'Interview Scheduled',
+    aliases: ['interview scheduled', 'interview booked'],
+    limits: { urgent: 3, standard: 7, relaxed: 10 },
+    reason: 'No outcome recorded after the interview was booked',
+    action: 'Record the result, or reschedule',
+  },
+  {
+    name: 'Offer Sent',
+    aliases: ['offer sent', 'offer extended'],
+    limits: { urgent: 3, standard: 7, relaxed: 10 },
+    reason: 'No answer to the offer',
+    action: 'Follow up on the offer',
+  },
+  // Finished: never stuck.
+  { name: 'Rejected', aliases: ['rejected', 'declined', 'not selected'], final: true },
+  { name: 'Hired', aliases: ['hired', 'accepted', 'offer accepted'], final: true },
+  { name: 'Withdrawn', aliases: ['withdrawn', 'candidate withdrew'], final: true },
+];
+
+const BY_ALIAS = new Map();
+STATUS_RULES.forEach((rule, i) => {
+  rule.order = i;
+  rule.aliases.forEach((a) => BY_ALIAS.set(a, rule));
+});
+
+// Returns the rule for a status as typed in the file, or null if we have never seen it.
+function findRule(rawStatus) {
+  return BY_ALIAS.get(keyOf(rawStatus)) || null;
+}
+
+function normalizeUrgency(value) {
+  const v = keyOf(value);
+  return URGENCIES.includes(v) ? v : null;
+}
+
+function limitFor(rule, urgency) {
+  if (!rule || rule.final) return null;
+  return rule.limits[urgency] ?? rule.limits[DEFAULT_URGENCY];
+}
+
+// ---- core/settings.js ----
+
+
+
+// What the page remembers on this computer: job urgency and manager email addresses.
+// Candidate data is never stored.
+
+const SETTINGS_KEY = 'stuck-candidates:settings:v1';
+
+function emptySettings() {
+  return { version: 1, urgency: {}, emails: {} };
+}
+
+function isValidEmail(text) {
+  return /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(String(text || '').trim());
+}
+
+// Keep only well-formed entries, whatever came in.
+function sanitizeSettings(obj) {
+  const out = emptySettings();
+  if (!obj || typeof obj !== 'object') return out;
+  if (obj.urgency && typeof obj.urgency === 'object') {
+    for (const [k, v] of Object.entries(obj.urgency)) {
+      const u = normalizeUrgency(v);
+      if (u && typeof k === 'string' && k) out.urgency[k] = u;
+    }
+  }
+  if (obj.emails && typeof obj.emails === 'object') {
+    for (const [k, v] of Object.entries(obj.emails)) {
+      if (typeof k === 'string' && k && isValidEmail(v)) out.emails[k] = String(v).trim();
+    }
+  }
+  return out;
+}
+
+function loadSettings(storage) {
+  try {
+    const raw = storage.getItem(SETTINGS_KEY);
+    return raw ? sanitizeSettings(JSON.parse(raw)) : emptySettings();
+  } catch (e) {
+    return emptySettings();
+  }
+}
+
+// Returns false when the browser will not let us save (private window, blocked storage).
+function saveSettings(storage, settings) {
+  try {
+    storage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function exportSettingsText(settings) {
+  return JSON.stringify({ app: 'stuck-candidates', ...settings }, null, 2) + '\n';
+}
+
+function importSettingsText(text) {
+  let obj;
+  try {
+    obj = JSON.parse(text);
+  } catch (e) {
+    throw new UserError('bad_settings', 'That is not a settings file saved from this tool. Use the "Save settings" button to make one.');
+  }
+  if (!obj || typeof obj !== 'object' || (!obj.urgency && !obj.emails)) {
+    throw new UserError('bad_settings', 'That file does not contain any settings from this tool.');
+  }
+  return sanitizeSettings(obj);
+}
+
+// ---- core/pipeline.js ----
+
+
+
+
+
+
+
+
+const UNASSIGNED_KEY = '__unassigned__';
+const UNASSIGNED_NAME = 'Unassigned (no hiring manager)';
+
+// ---------------------------------------------------------------------------
+// Warnings: one entry per kind of problem, with the affected rows listed under it.
+// ---------------------------------------------------------------------------
+class Warnings {
+  constructor() {
+    this.map = new Map();
+  }
+  add(code, level, title, row, text) {
+    let w = this.map.get(code);
+    if (!w) {
+      w = { code, level, title, items: [] };
+      this.map.set(code, w);
+    }
+    w.items.push({ row, text: text || '' });
+  }
+  list() {
+    return [...this.map.values()].map((w) => ({ ...w, items: w.items.filter((i) => i.text !== '') }));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// STEP 1: read the file and clean it. Does not depend on today's date or on urgency.
+// ---------------------------------------------------------------------------
+function prepareBytes(bytes) {
+  const { text, encoding } = decodeBytes(bytes);
+  return prepare(text, { encoding });
+}
+
+function prepare(text, options = {}) {
+  const warnings = new Warnings();
+  const parsed = parseCsv(text);
+  const records = parsed.records;
+
+  if (records.length === 0) {
+    throw new UserError('empty', 'The file has no text in it. Export the applicants from Discovered again and check the file has rows.');
+  }
+  const header = records[0];
+  const cols = mapColumns(header.cells);
+  const dataRecords = records.slice(1);
+  if (dataRecords.length === 0) {
+    throw new UserError('no_rows', 'The file has column headings but no applicants. Nothing to check. Export the applicants again and make sure the date range is right.');
+  }
+
+  if (parsed.unterminatedQuote) {
+    warnings.add('bad_quote', 'warn', 'A quotation mark was never closed, so the last rows may be merged together', null, 'Check the end of the file.');
+  }
+  if (parsed.blankLines > 0) {
+    warnings.add('blank_lines', 'info', `Skipped ${parsed.blankLines} completely blank ${plural(parsed.blankLines, 'line')}`, null, 'Lines with nothing in them are not candidates.');
+  }
+  if (cols.unknown.length) {
+    warnings.add('unknown_columns', 'info', `Ignored ${cols.unknown.length} ${plural(cols.unknown.length, 'column')} I do not use`, null, cols.unknown.join(', '));
+  }
+  cols.duplicates.forEach((h) =>
+    warnings.add('duplicate_columns', 'warn', 'A column heading appears twice; the first one was used', null, h)
+  );
+  if (cols.missingOptional.length) {
+    warnings.add('missing_optional', 'info', 'Optional columns not in this file', null, cols.missingOptional.join(', '));
+  }
+
+  const ix = cols.index;
+  const cell = (cells, field) => (field in ix && ix[field] < cells.length ? cleanText(cells[ix[field]]) : '');
+
+  // Decide month/day or day/month from the whole file before reading any single date.
+  const rawDates = dataRecords.map((r) => cell(r.cells, 'date'));
+  const order = inferOrder(rawDates);
+
+  const width = header.cells.length;
+  const rows = [];
+  for (const rec of dataRecords) {
+    const c = rec.cells;
+    if (c.length > width && c.slice(width).some((x) => x.trim() !== '')) {
+      warnings.add('wide_row', 'warn', 'Rows with more cells than the heading row (extra cells ignored)', rec.line, `row ${rec.line}`);
+    }
+    const dateRaw = cell(c, 'date');
+    const statusRaw = cell(c, 'status');
+    const managerRaw = cell(c, 'manager');
+    const row = {
+      line: rec.line,
+      name: cell(c, 'name'),
+      email: cell(c, 'email'),
+      job: cell(c, 'job'),
+      managerRaw: isBlankLike(managerRaw) || /^unassigned$/i.test(managerRaw) ? '' : managerRaw,
+      statusRaw,
+      rule: findRule(statusRaw),
+      dateRaw: isBlankLike(dateRaw) ? '' : dateRaw,
+      iso: null,
+      dateProblem: null, // 'blank' | 'unreadable'
+      score: cell(c, 'score'),
+    };
+    if (isBlankLike(row.email)) row.email = '';
+    if (isBlankLike(row.job)) row.job = '';
+
+    if (!row.dateRaw) {
+      row.dateProblem = 'blank';
+    } else {
+      const d = parseDate(row.dateRaw, order.order);
+      if (d.error) {
+        row.dateProblem = 'unreadable';
+      } else {
+        row.iso = d.iso;
+        if (d.ambiguous) row.ambiguousDate = true;
+      }
+    }
+    rows.push(row);
+  }
+
+  // ----- warnings that explain the dates -----
+  const orderLabel = order.order === 'MDY' ? 'month/day/year (US)' : 'day/month/year';
+  if (order.proofMDY && order.proofDMY) {
+    warnings.add('date_conflict', 'warn', 'Dates in the file disagree about month/day versus day/month', null, `Some dates only work as month/day and others only as day/month. Used ${orderLabel} where it was unclear.`);
+  }
+  const ambiguousRows = rows.filter((r) => r.ambiguousDate);
+  if (ambiguousRows.length) {
+    const why = order.assumed
+      ? `No date in the file proves the order, so I assumed ${orderLabel}.`
+      : `Read as ${orderLabel}, because other dates in the file only work that way.`;
+    warnings.add(
+      'ambiguous_dates',
+      'info',
+      `${ambiguousRows.length} ${plural(ambiguousRows.length, 'date')} could be read two ways. ${why}`,
+      null,
+      ''
+    );
+    ambiguousRows.forEach((r) => warnings.add('ambiguous_dates', 'info', '', r.line, `row ${r.line}: ${r.dateRaw}`));
+  }
+
+  // ----- blank / unreadable / unknown -----
+  for (const r of rows) {
+    if (r.dateProblem === 'blank') warnings.add('no_date', 'warn', 'Rows with no status date (cannot tell how long they have waited)', r.line, `row ${r.line}: ${r.name || r.email || '(no name)'}`);
+    if (r.dateProblem === 'unreadable') warnings.add('bad_date', 'warn', 'Rows with a date I could not read', r.line, `row ${r.line}: "${r.dateRaw}"`);
+    if (!r.managerRaw) warnings.add('no_manager', 'warn', 'Rows with no hiring manager (listed under Unassigned)', r.line, `row ${r.line}: ${r.name || r.email || '(no name)'}, ${r.job || 'no job'}`);
+    if (!r.rule) warnings.add('unknown_status', 'warn', 'Rows with a status I do not recognise', r.line, `row ${r.line}: "${r.statusRaw || '(blank)'}"`);
+    if (!r.name && !r.email) warnings.add('no_identity', 'warn', 'Rows with no candidate name or email', r.line, `row ${r.line}`);
+  }
+
+  // ----- manager names: "Jordan Reyes", "jordan  reyes" are the same person -----
+  const spellings = new Map(); // key -> Map(spelling -> count)
+  for (const r of rows) {
+    if (!r.managerRaw) continue;
+    const k = keyOf(r.managerRaw);
+    if (!spellings.has(k)) spellings.set(k, new Map());
+    const m = spellings.get(k);
+    m.set(r.managerRaw, (m.get(r.managerRaw) || 0) + 1);
+  }
+  const managerNames = new Map();
+  for (const [k, m] of spellings) {
+    const best = [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+    managerNames.set(k, best);
+    if (m.size > 1) warnings.add('manager_variants', 'info', 'Manager names spelled in more than one way (treated as one person)', null, [...m.keys()].join(' / '));
+  }
+  for (const r of rows) {
+    r.managerKey = r.managerRaw ? keyOf(r.managerRaw) : UNASSIGNED_KEY;
+    r.managerName = r.managerRaw ? managerNames.get(r.managerKey) : UNASSIGNED_NAME;
+  }
+
+  // ----- duplicates -----
+  const { apps, merged } = resolveDuplicates(rows, warnings);
+
+  // ----- same person, more than one job -----
+  const byPerson = new Map();
+  for (const a of apps) {
+    const pk = personKey(a);
+    if (!byPerson.has(pk)) byPerson.set(pk, []);
+    byPerson.get(pk).push(a);
+  }
+  let multiJob = 0;
+  for (const list of byPerson.values()) {
+    if (list.length < 2) continue;
+    multiJob++;
+    for (const a of list) {
+      const others = list.filter((o) => o !== a).map((o) => o.job || '(no job)');
+      a.alsoApplied = others;
+    }
+    warnings.add('multi_job', 'info', 'People who applied for more than one job (each application is checked on its own)', null, `${list[0].name || list[0].email}: ${list.map((o) => o.job || '(no job)').join(', ')}`);
+  }
+
+  return {
+    meta: {
+      fileName: options.fileName || '',
+      encoding: options.encoding || 'UTF-8',
+      delimiter: parsed.delimiter,
+      delimiterName: delimiterName(parsed.delimiter),
+      rowsIn: rows.length,
+      columnsUsed: Object.keys(ix),
+      unknownColumns: cols.unknown,
+      dateOrder: order,
+      multiJobPeople: multiJob,
+    },
+    apps,
+    merged,
+    warnings: warnings.list(),
+  };
+}
+
+function personKey(r) {
+  return r.email ? 'e:' + keyOf(r.email) : 'n:' + keyOf(r.name);
+}
+
+function appKey(r) {
+  return personKey(r) + '|' + keyOf(r.job);
+}
+
+// Same person + same job = one application. Keep the latest; say what was merged.
+function resolveDuplicates(rows, warnings) {
+  const groups = new Map();
+  for (const r of rows) {
+    // No name and no email: nothing to match on, treat every row as its own application.
+    const k = !r.email && !r.name ? 'row:' + r.line : appKey(r);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+
+  const apps = [];
+  const merged = [];
+  for (const group of groups.values()) {
+    if (group.length === 1) {
+      apps.push(toApp(group[0], []));
+      continue;
+    }
+    // Winner: latest date; on a tie, furthest along in the process; then the later row.
+    const sorted = [...group].sort((a, b) => {
+      const da = a.iso || '';
+      const db = b.iso || '';
+      if (da !== db) return da < db ? 1 : -1;
+      const oa = a.rule ? a.rule.order : -1;
+      const ob = b.rule ? b.rule.order : -1;
+      if (oa !== ob) return ob - oa;
+      return b.line - a.line;
+    });
+    const winner = sorted[0];
+    const losers = sorted.slice(1);
+    const notes = [];
+    for (const l of losers) {
+      const same = keyOf(l.statusRaw) === keyOf(winner.statusRaw) && l.iso === winner.iso && l.managerKey === winner.managerKey;
+      merged.push({ line: l.line, keptLine: winner.line, identical: same });
+      if (same) {
+        warnings.add('duplicate_exact', 'info', 'Identical duplicate rows (merged into one)', l.line, `row ${l.line} is the same as row ${winner.line}: ${winner.name || winner.email}, ${winner.job}`);
+      } else {
+        const what = `${l.statusRaw || '(no status)'}${l.iso ? ' on ' + prettyDate(l.iso) : l.dateRaw ? ' on "' + l.dateRaw + '"' : ' (no date)'}`;
+        notes.push(`Row ${l.line} also lists this application as ${what}. Check which is right.`);
+        warnings.add('duplicate_conflict', 'warn', 'Same person and job listed with different details (kept the latest, please check)', l.line, `${winner.name || winner.email}, ${winner.job}: row ${winner.line} (${winner.statusRaw} ${winner.iso ? prettyDate(winner.iso) : 'no date'}) kept; row ${l.line} (${what}) merged into it`);
+      }
+    }
+    apps.push(toApp(winner, notes, group.map((g) => g.line)));
+  }
+  apps.sort((a, b) => a.line - b.line);
+  return { apps, merged };
+}
+
+function toApp(r, notes, lines) {
+  return {
+    line: r.line,
+    lines: lines || [r.line],
+    name: r.name,
+    email: r.email,
+    job: r.job,
+    jobKey: keyOf(r.job),
+    managerKey: r.managerKey,
+    managerName: r.managerName,
+    statusRaw: r.statusRaw,
+    rule: r.rule,
+    dateRaw: r.dateRaw,
+    iso: r.iso,
+    dateProblem: r.dateProblem,
+    score: r.score,
+    notes,
+    alsoApplied: [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// STEP 2: decide who is stuck. Re-run whenever the as-of date or a job's urgency changes.
+// options: { asOf: 'YYYY-MM-DD', urgency: { 'hvac technician': 'urgent', ... } }
+// ---------------------------------------------------------------------------
+function evaluate(prepared, options) {
+  const asOf = options.asOf;
+  const urgencyByJob = options.urgency || {};
+
+  const results = prepared.apps.map((a) => judge(a, asOf, urgencyByJob));
+
+  const groups = new Map();
+  const getGroup = (a) => {
+    if (!groups.has(a.managerKey)) {
+      groups.set(a.managerKey, {
+        key: a.managerKey,
+        name: a.managerName,
+        isUnassigned: a.managerKey === UNASSIGNED_KEY,
+        stuck: [],
+        cantTell: [],
+        okCount: 0,
+        finalCount: 0,
+        total: 0,
+      });
+    }
+    return groups.get(a.managerKey);
+  };
+  const counts = { stuck: 0, ok: 0, final: 0, cantTell: 0 };
+  for (const r of results) {
+    const g = getGroup(r);
+    g.total++;
+    if (r.verdict === 'stuck') {
+      g.stuck.push(r);
+      counts.stuck++;
+    } else if (r.verdict === 'cant_tell') {
+      g.cantTell.push(r);
+      counts.cantTell++;
+    } else if (r.verdict === 'final') {
+      g.finalCount++;
+      counts.final++;
+    } else {
+      g.okCount++;
+      counts.ok++;
+    }
+  }
+  const byName = (a, b) => (a.name || a.email).localeCompare(b.name || b.email);
+  for (const g of groups.values()) {
+    g.stuck.sort((a, b) => b.overdue - a.overdue || b.days - a.days || byName(a, b));
+    g.cantTell.sort(byName);
+  }
+  // Most stuck first; Unassigned always last so it is not mistaken for a person.
+  const managers = [...groups.values()].sort((a, b) => {
+    if (a.isUnassigned !== b.isUnassigned) return a.isUnassigned ? 1 : -1;
+    return b.stuck.length - a.stuck.length || a.name.localeCompare(b.name);
+  });
+
+  const jobs = new Map();
+  for (const a of prepared.apps) {
+    if (!a.job) continue;
+    if (!jobs.has(a.jobKey)) jobs.set(a.jobKey, { key: a.jobKey, name: a.job, count: 0 });
+    jobs.get(a.jobKey).count++;
+  }
+
+  const mergedAway = prepared.merged.length;
+  const accounted = counts.stuck + counts.ok + counts.final + counts.cantTell + mergedAway;
+  const ledger = {
+    rowsIn: prepared.meta.rowsIn,
+    ...counts,
+    mergedAway,
+    accounted,
+    balanced: accounted === prepared.meta.rowsIn,
+  };
+
+  return {
+    asOf,
+    managers,
+    jobs: [...jobs.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    ledger,
+  };
+}
+
+function judge(a, asOf, urgencyByJob) {
+  const urgency = normalizeUrgency(urgencyByJob[a.jobKey]) || DEFAULT_URGENCY;
+  const out = {
+    ...a,
+    urgency,
+    urgencyLabel: URGENCY_LABELS[urgency],
+    status: a.rule ? a.rule.name : a.statusRaw || '(blank)',
+    days: null,
+    limit: null,
+    overdue: null,
+    verdict: 'ok',
+    why: '',
+    action: '',
+    problem: '',
+  };
+
+  if (!a.rule) {
+    out.verdict = 'cant_tell';
+    out.problem = `Status "${a.statusRaw || '(blank)'}" is not one I know`;
+    out.action = 'Check this candidate by hand';
+    return out;
+  }
+  if (a.rule.final) {
+    out.verdict = 'final';
+    return out;
+  }
+  if (!a.iso) {
+    out.verdict = 'cant_tell';
+    out.problem = a.dateProblem === 'unreadable' ? `Status date "${a.dateRaw}" could not be read` : 'No status date';
+    out.action = 'Check the date in Discovered, then re-export';
+    out.why = a.rule.reason;
+    return out;
+  }
+  const days = daysBetween(a.iso, asOf);
+  out.days = days;
+  if (days < 0) {
+    out.verdict = 'cant_tell';
+    out.problem = `Status date (${prettyDate(a.iso)}) is after the report date`;
+    out.action = 'Check the date in Discovered, or change the "as of" date';
+    out.why = a.rule.reason;
+    return out;
+  }
+  const limit = limitFor(a.rule, urgency);
+  out.limit = limit;
+  out.overdue = days - limit;
+  out.why = a.rule.reason;
+  out.action = a.rule.action;
+  out.verdict = days > limit ? 'stuck' : 'ok';
+  return out;
+}
+
+// Convenience for the command line and tests: bytes in, report out.
+function run(bytes, options) {
+  const prepared = prepareBytes(bytes);
+  return { prepared, report: evaluate(prepared, options) };
+}
+
+// ---- core/export.js ----
+
+
+
+// Everything that turns a manager's list into something she can send or save:
+// CSV, a stand-alone HTML page, a pasteable email table, and the short email text.
+
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// ---------------------------------------------------------------------------
+// CSV
+// ---------------------------------------------------------------------------
+
+// A cell that starts with = + - @ can run as a formula when opened in Excel.
+// Names come from outside, so make such cells plain text.
+function safeCell(value) {
+  if (typeof value !== 'string') return value;
+  return /^[=+\-@\t\r]/.test(value) ? "'" + value : value;
+}
+
+function csvField(value) {
+  if (value === null || value === undefined) return '';
+  const s = String(safeCell(value));
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+// BOM first so Excel opens accents correctly; CRLF line ends like Excel writes.
+function toCsv(headers, rows) {
+  const lines = [headers.map(csvField).join(',')];
+  for (const r of rows) lines.push(r.map(csvField).join(','));
+  return '﻿' + lines.join('\r\n') + '\r\n';
+}
+
+const CSV_HEADERS = [
+  'List',
+  'Hiring Manager',
+  'Candidate',
+  'Email',
+  'Job',
+  'Status',
+  'Why stuck',
+  'Days in status',
+  'Limit (days)',
+  'Days over limit',
+  'Urgency',
+  'Next action',
+  'Status date',
+  'Notes',
+];
+
+function noteText(a) {
+  const parts = [...a.notes];
+  if (a.alsoApplied && a.alsoApplied.length) parts.push('Also applied for: ' + a.alsoApplied.join(', '));
+  return parts.join(' ');
+}
+
+function csvRow(a, listName, managerName) {
+  const stuck = a.verdict === 'stuck';
+  return [
+    listName,
+    managerName,
+    a.name || '(no name)',
+    a.email,
+    a.job,
+    a.status,
+    stuck ? a.why : a.problem,
+    stuck ? a.days : '',
+    stuck ? a.limit : '',
+    stuck ? a.overdue : '',
+    a.urgencyLabel,
+    a.action,
+    a.iso ? a.iso : a.dateRaw,
+    noteText(a),
+  ];
+}
+
+function managerCsv(group) {
+  const rows = [
+    ...group.stuck.map((a) => csvRow(a, 'Stuck', group.name)),
+    ...group.cantTell.map((a) => csvRow(a, "Can't tell", group.name)),
+  ];
+  return toCsv(CSV_HEADERS, rows);
+}
+
+function allManagersCsv(report) {
+  const rows = [];
+  for (const g of report.managers) {
+    g.stuck.forEach((a) => rows.push(csvRow(a, 'Stuck', g.name)));
+    g.cantTell.forEach((a) => rows.push(csvRow(a, "Can't tell", g.name)));
+  }
+  return toCsv(CSV_HEADERS, rows);
+}
+
+// ---------------------------------------------------------------------------
+// HTML (inline styles on purpose: email programs throw away style sheets)
+// ---------------------------------------------------------------------------
+const FONT = 'font-family:Segoe UI,Arial,Helvetica,sans-serif;';
+const TH = `${FONT}text-align:left;font-size:12px;color:#444;background:#f1f3f5;padding:8px 10px;border-bottom:2px solid #d0d5db;`;
+const TD = `${FONT}font-size:13px;color:#1b1f23;padding:8px 10px;border-bottom:1px solid #e3e6ea;vertical-align:top;`;
+
+function candidateCell(a) {
+  let html = `<div style="font-weight:600;">${esc(a.name || '(no name)')}</div>`;
+  if (a.email) html += `<div style="color:#555;font-size:12px;">${esc(a.email)}</div>`;
+  for (const n of a.notes) html += `<div style="color:#8a5a00;font-size:12px;margin-top:3px;">&#9888; ${esc(n)}</div>`;
+  if (a.alsoApplied && a.alsoApplied.length) {
+    html += `<div style="color:#555;font-size:12px;margin-top:3px;">Also applied for: ${esc(a.alsoApplied.join(', '))}</div>`;
+  }
+  return html;
+}
+
+function stuckTable(list) {
+  let html = `<table style="border-collapse:collapse;width:100%;max-width:980px;${FONT}">`;
+  html += `<tr><th style="${TH}">Candidate</th><th style="${TH}">Job</th><th style="${TH}">Why they are stuck</th><th style="${TH}">Days</th><th style="${TH}">Next action</th></tr>`;
+  for (const a of list) {
+    html += '<tr>';
+    html += `<td style="${TD}">${candidateCell(a)}</td>`;
+    html += `<td style="${TD}">${esc(a.job)}<div style="color:#555;font-size:12px;">${esc(a.urgencyLabel)} job</div></td>`;
+    html += `<td style="${TD}"><div style="font-weight:600;">${esc(a.status)}</div><div>${esc(a.why)}</div></td>`;
+    // a little over the limit is amber, well over is red, so the worst cases stand out
+    const tone = a.overdue <= 3 ? '#b54708' : '#b42318';
+    html += `<td style="${TD}white-space:nowrap;"><div style="font-weight:700;font-size:15px;color:${tone};">${a.days} days</div><div style="color:#555;font-size:12px;">limit ${a.limit}, over by ${a.overdue}</div></td>`;
+    html += `<td style="${TD}">${esc(a.action)}</td>`;
+    html += '</tr>';
+  }
+  return html + '</table>';
+}
+
+function cantTellTable(list) {
+  let html = `<table style="border-collapse:collapse;width:100%;max-width:980px;${FONT}">`;
+  html += `<tr><th style="${TH}">Candidate</th><th style="${TH}">Job</th><th style="${TH}">Status</th><th style="${TH}">Problem</th></tr>`;
+  for (const a of list) {
+    html += '<tr>';
+    html += `<td style="${TD}">${candidateCell(a)}</td>`;
+    html += `<td style="${TD}">${esc(a.job)}</td>`;
+    html += `<td style="${TD}">${esc(a.status)}</td>`;
+    html += `<td style="${TD}">${esc(a.problem)}. ${esc(a.action)}.</td>`;
+    html += '</tr>';
+  }
+  return html + '</table>';
+}
+
+// The part that is pasted into an email or placed in the saved page.
+function managerEmailHtml(group, report) {
+  const n = group.stuck.length;
+  let html = `<div style="${FONT}color:#1b1f23;">`;
+  html += `<h2 style="${FONT}font-size:18px;margin:0 0 4px 0;">Stuck candidates: ${esc(group.name)}</h2>`;
+  html += `<p style="${FONT}font-size:13px;color:#555;margin:0 0 14px 0;">As of ${esc(prettyDate(report.asOf))}. `;
+  html += n
+    ? `${n} ${plural(n, 'candidate is', 'candidates are')} waiting on you, most overdue first.`
+    : 'Nothing is stuck. No action needed.';
+  html += '</p>';
+  if (n) html += stuckTable(group.stuck);
+  if (group.cantTell.length) {
+    html += `<h3 style="${FONT}font-size:14px;margin:20px 0 4px 0;">Could not check (${group.cantTell.length})</h3>`;
+    html += `<p style="${FONT}font-size:12px;color:#555;margin:0 0 8px 0;">These need a person to look at them.</p>`;
+    html += cantTellTable(group.cantTell);
+  }
+  html += '</div>';
+  return html;
+}
+
+// Plain-text twin of the table, for programs that cannot show a table.
+function managerPlainText(group, report) {
+  const n = group.stuck.length;
+  const out = [`Stuck candidates: ${group.name}`, `As of ${prettyDate(report.asOf)}`, ''];
+  if (!n) out.push('Nothing is stuck. No action needed.');
+  group.stuck.forEach((a, i) => {
+    out.push(`${i + 1}. ${a.name || '(no name)'}${a.email ? ' <' + a.email + '>' : ''} - ${a.job}`);
+    out.push(`   ${a.status}: ${a.why}. ${a.days} days (limit ${a.limit}, over by ${a.overdue}).`);
+    out.push(`   Next: ${a.action}.`);
+    a.notes.forEach((note) => out.push(`   Note: ${note}`));
+  });
+  if (group.cantTell.length) {
+    out.push('', `Could not check (${group.cantTell.length}):`);
+    group.cantTell.forEach((a) => out.push(`- ${a.name || '(no name)'} - ${a.job}: ${a.problem}.`));
+  }
+  return out.join('\n');
+}
+
+function managerHtmlDocument(group, report) {
+  return (
+    '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">' +
+    `<title>Stuck candidates: ${esc(group.name)}</title></head>` +
+    '<body style="margin:24px;background:#ffffff;">' +
+    managerEmailHtml(group, report) +
+    '</body></html>\n'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Email program (mailto:). The body must stay short: many programs cut long links.
+// ---------------------------------------------------------------------------
+function emailSubject(group, report) {
+  const n = group.stuck.length;
+  return `Stuck candidates for ${group.isUnassigned ? 'unassigned jobs' : group.name}: ${n} waiting (as of ${prettyDate(report.asOf)})`;
+}
+
+function emailBodyText(group, report, maxEncoded = 1400) {
+  const first = group.isUnassigned ? '' : group.name.split(' ')[0];
+  const n = group.stuck.length;
+  const head = [first ? `Hi ${first},` : 'Hi,', ''];
+  if (n === 0) {
+    head.push(`Nothing is stuck for you as of ${prettyDate(report.asOf)}.`);
+    return head.join('\n');
+  }
+  head.push(`${n} ${plural(n, 'candidate is', 'candidates are')} waiting on you as of ${prettyDate(report.asOf)}. Most overdue first:`, '');
+  const tail = ['', 'The full list with next actions is pasted below.'];
+  const lines = [];
+  let shown = 0;
+  for (const a of group.stuck) {
+    const line = `- ${a.name || '(no name)'} (${a.job}): ${a.status}, ${a.days} days`;
+    const candidate = [...head, ...lines, line, `...and ${n - shown - 1} more`, ...tail].join('\n');
+    if (encodeURIComponent(candidate).length > maxEncoded && shown > 0) break;
+    lines.push(line);
+    shown++;
+  }
+  if (shown < n) lines.push(`...and ${n - shown} more`);
+  return [...head, ...lines, ...tail].join('\n');
+}
+
+function mailtoUrl(to, subject, body) {
+  return `mailto:${encodeURIComponent(to || '').replace(/%40/g, '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+function safeFileName(text) {
+  return String(text || 'list').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'list';
+}
+
+// ---- ui/app.js ----
+// The screen. All the thinking happens in the core files; this only shows the result.
+// (The build joins the core files and this one into a single HTML page.)
+
+const SAMPLE_CSV = "Candidate Name,Email,Job Title,Hiring Manager,Status,Status Date,Assessment Score\nNoah Baker,noah.baker@example.com,Plumber,Jordan Reyes,Assessment Completed,2026-11-20,78\nPriya Shah,priya.shah@example.com,Plumber,Jordan Reyes,Interview Requested,18 Nov 2026,\nLuis Ortega,luis.ortega@example.com,HVAC Technician,Jordan Reyes,Interview Scheduled,11/10/2026,85\nMaya Chen,maya.chen@example.com,HVAC Technician,Jordan Reyes,Send Assessment,2026-11-27,\nOwen Price,owen.price@example.com,Plumber,Jordan Reyes,New candidate,2026-11-28,90\nTess Romero,tess.romero@example.com,Plumber,Jordan Reyes,Offer Sent,2026-11-12,88\nIan Foster,ian.foster@example.com,HVAC Technician,Jordan Reyes,Rejected,2026-11-05,60\nZara Quinn,zara.quinn@example.com,Plumber,Jordan Reyes,Interview Requested,,70\nHugo Park,hugo.park@example.com,Office Assistant,Casey Nguyen,Assessment Completed,25 Nov 2026,92\nElena Vega,elena.vega@example.com,Office Assistant,Casey Nguyen,Send Assessment,11/14/2026,\nRavi Menon,ravi.menon@example.com,Customer Service Rep,Casey Nguyen,Interview Requested,2026-11-26,81\nSofia Lind,sofia.lind@example.com,Customer Service Rep,Casey Nguyen,New candidate,2026-11-30,\nTheo Walsh,theo.walsh@example.com,Office Assistant,Casey Nguyen,Interview Scheduled,2026-11-24,74\nAmara Okoye,amara.okoye@example.com,Customer Service Rep,Casey Nguyen,Offer Sent,2026-11-29,95\nBruno Silva,bruno.silva@example.com,Office Assistant,Casey Nguyen,Hired,2026-11-08,89\nNina Frost,nina.frost@example.com,Electrician,,Assessment Completed,2026-11-21,83\nKofi Mensah,kofi.mensah@example.com,Electrician,,New candidate,2026-11-09,\nLila Hart,lila.hart@example.com,Electrician,,Interview Scheduled,2026-11-28,77\nJonas Weber,jonas.weber@example.com,Plumber,Jordan Reyes,Send Assessment,2026-11-13,\nJonas Weber,jonas.weber@example.com,Plumber,Jordan Reyes,Send Assessment,13 Nov 2026,\nMei Tanaka,mei.tanaka@example.com,HVAC Technician,Jordan Reyes,Offer Sent,2026-11-18,\nMei Tanaka,mei.tanaka@example.com,HVAC Technician,Jordan Reyes,New candidate,2026-11-29,\nDario Costa,dario.costa@example.com,Plumber,Jordan Reyes,New candidate,2026-11-02,\nDario Costa,dario.costa@example.com,Customer Service Rep,Casey Nguyen,Interview Requested,2026-11-20,\nAda Pierce,ada.pierce@example.com,Office Assistant,Casey Nguyen,Assessment Completed,12 Nov 2026,\nFelix Grant,felix.grant@example.com,Customer Service Rep,Casey Nguyen,Phone Screen,2026-11-15,\n";
+const SAMPLE_AS_OF = '2026-11-30';
+
+const memoryStore = (() => {
+  const data = {};
+  return { getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = String(v); } };
+})();
+let store = memoryStore;
+try {
+  if (window.localStorage) {
+    window.localStorage.setItem('stuck-candidates:test', '1');
+    window.localStorage.removeItem('stuck-candidates:test');
+    store = window.localStorage;
+  }
+} catch (e) {
+  store = memoryStore; // the browser will not let a saved page remember things
+}
+
+const state = {
+  fileName: '',
+  prepared: null,
+  report: null,
+  asOf: todayIso(),
+  settings: loadSettings(store),
+  selected: null,
+  error: null,
+  toast: '',
+  notesOpen: false,
+  jobsOpen: false,
+  checksOpen: false,
+  sent: {}, // managers she has finished with this session (not saved)
+  stepFor: null,
+  stepOk: true,
+  canRemember: store !== memoryStore,
+};
+
+// ---------- tiny DOM helper ----------
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v; // only ever used with text that already went through esc()
+    else if (v === true) el.setAttribute(k, '');
+    else el.setAttribute(k, v);
+  }
+  const add = (kid) => {
+    if (kid === null || kid === undefined || kid === false) return;
+    if (Array.isArray(kid)) kid.forEach(add);
+    else el.appendChild(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  };
+  kids.forEach(add);
+  return el;
+}
+
+let toastTimer = null;
+function toast(message) {
+  state.toast = message;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    state.toast = '';
+    const t = document.querySelector('.toast');
+    if (t) t.remove();
+  }, 7000);
+  const old = document.querySelector('.toast');
+  if (old) old.remove();
+  document.body.appendChild(h('div', { class: 'toast', role: 'status' }, message));
+}
+
+// ---------- loading a file ----------
+function loadBytes(bytes, fileName, asOfOverride) {
+  try {
+    const prepared = prepareBytes(bytes);
+    prepared.meta.fileName = fileName;
+    state.prepared = prepared;
+    state.fileName = fileName;
+    if (asOfOverride) state.asOf = asOfOverride;
+    state.error = null;
+    state.sent = {};
+    state.stepFor = null;
+    recompute();
+    const first = state.report.managers.find((m) => m.stuck.length) || state.report.managers[0];
+    state.selected = first ? first.key : null;
+  } catch (e) {
+    state.prepared = null;
+    state.report = null;
+    state.error =
+      e instanceof UserError
+        ? e.message
+        : 'Something unexpected went wrong while reading this file (' + (e && e.message ? e.message : e) + '). Nothing was changed. Try exporting the file again.';
+  }
+  render();
+}
+
+function loadFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onerror = () => {
+    state.error = 'The browser could not open that file. Try copying it to your desktop and choosing it again.';
+    render();
+  };
+  reader.onload = () => loadBytes(new Uint8Array(reader.result), file.name);
+  reader.readAsArrayBuffer(file);
+}
+
+function recompute() {
+  state.report = evaluate(state.prepared, { asOf: state.asOf, urgency: state.settings.urgency });
+}
+
+function persist() {
+  if (!saveSettings(store, state.settings) && state.canRemember) {
+    state.canRemember = false;
+    toast('This browser would not save your settings. Use "Save settings to a file" so you do not have to type them again.');
+  }
+}
+
+// ---------- downloads and clipboard ----------
+function download(fileName, text, mime) {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: fileName });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+async function copyRich(html, text) {
+  try {
+    if (navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+        }),
+      ]);
+      return true;
+    }
+  } catch (e) {
+    /* fall through to the older way */
+  }
+  const box = h('div', { contenteditable: 'true', style: 'position:fixed;left:-9999px;top:0;', html });
+  document.body.appendChild(box);
+  const range = document.createRange();
+  range.selectNodeContents(box);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch (e) {
+    ok = false;
+  }
+  sel.removeAllRanges();
+  box.remove();
+  return ok;
+}
+
+function currentGroup() {
+  return state.report.managers.find((m) => m.key === state.selected) || null;
+}
+
+function fileBase(group) {
+  return `stuck-candidates-${safeFileName(group.name)}-${state.report.asOf}`;
+}
+
+// ---------- screens ----------
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+
+function render(opts = {}) {
+  const app = document.getElementById('app');
+  const active = document.activeElement;
+  const focusKey = opts.focus || (active && active.getAttribute ? active.getAttribute('data-focus') : null);
+  const scrollY = window.scrollY;
+  app.textContent = '';
+  app.appendChild(state.report ? reportScreen() : startScreen());
+  if (state.toast) app.appendChild(h('div', { class: 'toast', role: 'status' }, state.toast));
+  window.scrollTo(0, opts.resetScroll ? 0 : scrollY);
+  if (focusKey) {
+    const again = app.querySelector('[data-focus="' + focusKey.replace(/"/g, '\\"') + '"]');
+    if (again) again.focus({ preventScroll: true });
+  }
+}
+
+// Dropping a file anywhere on the page works, on any screen.
+let dragDepth = 0;
+const hasFiles = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+window.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return;
+  dragDepth++;
+  document.body.classList.add('dragging');
+});
+window.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) document.body.classList.remove('dragging');
+});
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault(); // otherwise the browser opens the file and leaves this page
+  dragDepth = 0;
+  document.body.classList.remove('dragging');
+  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+
+function startScreen() {
+  const input = h('input', {
+    type: 'file',
+    accept: '.csv,.txt,text/csv',
+    hidden: true,
+    id: 'pick',
+    onchange: (e) => loadFile(e.target.files[0]),
+  });
+  const choose = () => input.click();
+  const drop = h(
+    'div',
+    {
+      class: 'drop',
+      role: 'button',
+      tabindex: '0',
+      'aria-label': 'Choose the CSV export, or drop it here',
+      onclick: (e) => {
+        if (e.target.tagName !== 'BUTTON') choose();
+      },
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          choose();
+        }
+      },
+    },
+    h('div', { class: 'big' }, 'Drop this week’s export here'),
+    h('div', { class: 'or' }, 'or'),
+    h('button', { class: 'btn primary', type: 'button', onclick: choose }, 'Choose the CSV file'),
+    input
+  );
+  return h(
+    'div',
+    { class: 'start' },
+    h('h1', {}, 'Stuck Candidates'),
+    h('p', { class: 'lead' }, 'Drop in the weekly applicant export. You get each hiring manager’s list of candidates who are waiting too long, with what to do next.'),
+    drop,
+    state.error ? h('div', { class: 'error', role: 'alert' }, h('strong', {}, 'I could not use that file'), state.error) : null,
+    h('p', { class: 'privacy' }, '🔒 Your file stays on this computer. This page has no connection to the internet and never sends anything.'),
+    h(
+      'ol',
+      { class: 'steps' },
+      h('li', {}, 'Export the applicants from Discovered as a CSV file.'),
+      h('li', {}, 'Drop it above and pick a hiring manager on the left.'),
+      h('li', {}, 'Press “Open in email”. You read it and press Send yourself.')
+    ),
+    h('p', {}, h('button', { class: 'btn', type: 'button', onclick: () => loadBytes(new TextEncoder().encode(SAMPLE_CSV), 'sample-export.csv', SAMPLE_AS_OF) }, 'Try it with the made-up sample file'))
+  );
+}
+
+function reportScreen() {
+  const r = state.report;
+  const pick = h('input', {
+    type: 'file',
+    accept: '.csv,.txt,text/csv',
+    hidden: true,
+    onchange: (e) => loadFile(e.target.files[0]),
+  });
+  const asOf = h('input', {
+    type: 'date',
+    value: state.asOf,
+    id: 'asof',
+    'data-focus': 'asof',
+    onchange: (e) => {
+      if (isIsoDate(e.target.value)) {
+        state.asOf = e.target.value;
+        recompute();
+        render();
+      }
+    },
+  });
+  const top = h(
+    'div',
+    { class: 'topbar' },
+    h('h1', {}, 'Stuck Candidates'),
+    h('span', { class: 'file' }, `${state.fileName} · ${state.prepared.meta.rowsIn} ${plural(state.prepared.meta.rowsIn, 'row')}`),
+    h('span', { class: 'spacer' }),
+    h('label', { for: 'asof' }, 'Count days up to', asOf),
+    h('button', { class: 'btn', type: 'button', onclick: () => pick.click() }, 'Choose another file'),
+    pick
+  );
+  return h('div', {}, top, h('div', { class: 'layout' }, sidebar(r), mainPanel(r)));
+}
+
+function emailTargets(r) {
+  return r.managers.filter((m) => !m.isUnassigned && m.stuck.length > 0);
+}
+
+function selectManager(key) {
+  state.selected = key;
+  render({ resetScroll: true, focus: 'mgr:' + key }); // the keyboard focus follows the selection
+}
+
+function sidebar(r) {
+  // ----- progress through the Monday job -----
+  const targets = emailTargets(r);
+  const sentCount = targets.filter((m) => state.sent[m.key]).length;
+  const progress = targets.length
+    ? h(
+        'div',
+        { class: 'progress' },
+        h('div', { class: 'ptext' }, sentCount === targets.length ? '✓ All done: every manager has been emailed' : `Emails sent: ${sentCount} of ${targets.length}`),
+        h('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(targets.length), 'aria-valuenow': String(sentCount) }, h('span', { style: `width:${Math.round((sentCount / targets.length) * 100)}%` }))
+      )
+    : null;
+
+  // ----- managers (arrow keys move between them) -----
+  const list = h(
+    'div',
+    {
+      role: 'list',
+      onkeydown: (e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        const i = r.managers.findIndex((m) => m.key === state.selected);
+        const next = r.managers[i + (e.key === 'ArrowDown' ? 1 : -1)];
+        if (!next) return;
+        e.preventDefault();
+        selectManager(next.key);
+      },
+    },
+    r.managers.map((m) => {
+      const sub = [];
+      sub.push(m.stuck.length ? `${m.stuck.length} stuck` : 'nothing stuck');
+      if (m.cantTell.length) sub.push(`${m.cantTell.length} to check`);
+      return h(
+        'button',
+        {
+          class: 'mgr',
+          type: 'button',
+          role: 'listitem',
+          'data-focus': 'mgr:' + m.key,
+          'aria-current': m.key === state.selected ? 'true' : 'false',
+          onclick: () => selectManager(m.key),
+        },
+        h(
+          'span',
+          {},
+          h('span', { class: 'nm' }, m.name),
+          h('span', { class: 'sub' }, sub.join(' · ')),
+          state.sent[m.key] ? h('span', { class: 'sentmark' }, '✓ marked as sent') : null
+        ),
+        h('span', { class: 'badge' + (m.stuck.length ? '' : ' zero') }, String(m.stuck.length))
+      );
+    })
+  );
+
+  // ----- job urgency (folded away: most weeks nothing changes) -----
+  const changed = r.jobs.filter((j) => (state.settings.urgency[j.key] || DEFAULT_URGENCY) !== DEFAULT_URGENCY).length;
+  const jobs = r.jobs.map((j) => {
+    const sel = h(
+      'select',
+      {
+        'aria-label': `How urgent is ${j.name}`,
+        'data-focus': 'job:' + j.key,
+        onchange: (e) => {
+          if (e.target.value === DEFAULT_URGENCY) delete state.settings.urgency[j.key];
+          else state.settings.urgency[j.key] = e.target.value;
+          persist();
+          recompute();
+          render();
+        },
+      },
+      URGENCIES.map((u) => h('option', { value: u, selected: (state.settings.urgency[j.key] || DEFAULT_URGENCY) === u }, URGENCY_LABELS[u]))
+    );
+    return h('div', { class: 'jobrow' }, h('span', { title: j.name }, `${j.name} (${j.count})`), sel);
+  });
+  const jobsBox = h(
+    'details',
+    { class: 'box', open: state.jobsOpen },
+    h('summary', {}, 'Job urgency', h('span', { class: 'sumnote' }, changed ? `${changed} changed` : 'all Standard')),
+    jobs.length ? jobs : h('p', { class: 'hint' }, 'No job titles in this file.'),
+    h('p', { class: 'hint' }, 'How fast each job must be filled. Standard unless you change it. Urgent jobs are flagged sooner, Relaxed jobs later.')
+  );
+  jobsBox.addEventListener('toggle', () => {
+    state.jobsOpen = jobsBox.open;
+  });
+
+  // ----- the books -----
+  const L = r.ledger;
+  const checks = h(
+    'details',
+    { class: 'box' + (L.balanced ? '' : ' alarm'), open: !L.balanced || state.checksOpen },
+    h('summary', {}, L.balanced ? `✓ All ${L.rowsIn} ${plural(L.rowsIn, 'row')} accounted for` : '⚠ The counts do not add up'),
+    h(
+      'ul',
+      { class: 'ledger-list' },
+      h('li', {}, `${L.stuck} stuck`),
+      h('li', {}, `${L.ok} on track`),
+      h('li', {}, `${L.final} finished (rejected, hired...)`),
+      h('li', {}, `${L.cantTell} could not be checked`),
+      h('li', {}, `${L.mergedAway} duplicate ${plural(L.mergedAway, 'row')} merged`)
+    ),
+    L.balanced ? h('p', { class: 'hint' }, `${L.rowsIn} rows in = ${L.accounted} placed above. Nothing was dropped.`) : h('p', { class: 'hint' }, 'Do not rely on these lists. Please tell us about this file.')
+  );
+  checks.addEventListener('toggle', () => {
+    state.checksOpen = checks.open;
+  });
+
+  const loadInput = h('input', {
+    type: 'file',
+    accept: '.json,application/json',
+    hidden: true,
+    onchange: (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        try {
+          state.settings = importSettingsText(String(rd.result));
+          persist();
+          recompute();
+          render();
+          toast('Settings loaded.');
+        } catch (err) {
+          toast(err instanceof UserError ? err.message : 'Could not read that settings file.');
+        }
+      };
+      rd.readAsText(f);
+    },
+  });
+
+  return h(
+    'aside',
+    { class: 'side' },
+    progress,
+    h('h2', {}, 'Hiring managers'),
+    list,
+    h('div', { style: 'margin-top:8px' }, h('button', { class: 'btn small', type: 'button', onclick: () => download(`stuck-candidates-all-managers-${r.asOf}.csv`, allManagersCsv(r), 'text/csv;charset=utf-8') }, 'All managers in one CSV')),
+    h('h2', {}, 'Settings and checks'),
+    jobsBox,
+    checks,
+    h(
+      'div',
+      { class: 'row', style: 'margin-top:10px' },
+      h('button', { class: 'btn small', type: 'button', onclick: () => download('stuck-candidates-settings.json', exportSettingsText(state.settings), 'application/json') }, 'Save settings to a file'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => loadInput.click() }, 'Load settings'),
+      loadInput
+    ),
+    h('p', { class: 'hint' }, state.canRemember ? 'Email addresses and job urgency are remembered on this computer. Candidate details are never saved.' : 'This browser will not remember settings. Save them to a file and load them next time.')
+  );
+}
+
+function notesPanel() {
+  const warnings = state.prepared.warnings;
+  if (!warnings.length) return null;
+  const needs = warnings.filter((w) => w.level === 'warn').length;
+  const details = h(
+    'details',
+    { class: 'notes', open: state.notesOpen },
+    h('summary', {}, `${warnings.length} ${plural(warnings.length, 'thing')} to know about this file` + (needs ? ` (${needs} to look at)` : '')),
+    warnings.map((w) =>
+      h(
+        'div',
+        {},
+        h('h3', { class: w.level === 'info' ? 'info' : '' }, (w.level === 'warn' ? '⚠ ' : 'ℹ ') + w.title + (w.items.length > 1 ? ` (${w.items.length})` : '')),
+        w.items.length ? h('ul', {}, w.items.slice(0, 200).map((i) => h('li', {}, i.text))) : null
+      )
+    )
+  );
+  details.addEventListener('toggle', () => {
+    state.notesOpen = details.open;
+  });
+  return details;
+}
+
+function dateHint() {
+  let newest = '';
+  for (const a of state.prepared.apps) if (a.iso && a.iso > newest) newest = a.iso;
+  if (!newest) return null;
+  const gap = daysBetween(newest, state.asOf);
+  if (gap <= 10) return null;
+  return h(
+    'div',
+    { class: 'banner', role: 'status' },
+    h('span', {}, `The newest date in this file is ${prettyDate(newest)}, which is ${gap} days before the day being counted to (${prettyDate(state.asOf)}). If this is an older export, the days below are too high.`),
+    h(
+      'button',
+      {
+        class: 'btn small',
+        type: 'button',
+        onclick: () => {
+          state.asOf = newest;
+          recompute();
+          render();
+        },
+      },
+      `Count to ${prettyDate(newest)} instead`
+    )
+  );
+}
+
+function severity(overdue) {
+  return overdue <= 3 ? 'mild' : 'severe';
+}
+
+function mainPanel(r) {
+  const g = state.report.managers.find((m) => m.key === state.selected) || null;
+  const main = h('main', { class: 'main' }, notesPanel(), dateHint());
+  if (!g) {
+    main.appendChild(h('p', {}, 'Pick a hiring manager on the left.'));
+    return main;
+  }
+  const n = g.stuck.length;
+  const oldest = n ? Math.max(...g.stuck.map((a) => a.days)) : 0;
+  main.appendChild(
+    h(
+      'div',
+      { class: 'head' },
+      h('h2', { class: 'mname' }, g.name),
+      state.sent[g.key] ? h('span', { class: 'pill good' }, '✓ marked as sent') : null
+    )
+  );
+  main.appendChild(h('div', { class: 'meta' }, n ? `${n} stuck · longest wait ${oldest} days · counted to ${prettyDate(r.asOf)}` : `Nothing stuck · counted to ${prettyDate(r.asOf)}`));
+  main.appendChild(actionsBar(g, r));
+  const next = stepPanel(g);
+  if (next) main.appendChild(next);
+  main.appendChild(h('div', { class: 'sheet', html: managerEmailHtml(g, r) }));
+  if (g.isUnassigned) {
+    main.appendChild(h('p', { class: 'hint' }, 'These candidates have no hiring manager in the export. Decide who should follow them up.'));
+  }
+  return main;
+}
+
+function markSent(g, value) {
+  if (value) state.sent[g.key] = true;
+  else delete state.sent[g.key];
+  if (state.stepFor === g.key) state.stepFor = null;
+  render();
+  if (value) toast(`${g.name} marked as sent.`);
+}
+
+// What to do next, shown until she says she has sent it (a toast would be gone in seconds).
+function stepPanel(g) {
+  if (state.stepFor !== g.key) return null;
+  const ok = state.stepOk;
+  return h(
+    'div',
+    { class: 'steps-panel', role: 'status' },
+    h(
+      'ol',
+      {},
+      h('li', { class: ok ? 'done' : 'warn' }, ok ? 'The full list is copied.' : 'I could not copy the list by myself. Press “Copy for email” first.'),
+      h('li', {}, `Click in the message area of the email that just opened and press ${isMac ? 'Cmd' : 'Ctrl'}+V to paste the list.`),
+      h('li', {}, 'Read it, then press Send in your email program.')
+    ),
+    h(
+      'div',
+      { class: 'row' },
+      h('button', { class: 'btn primary small', type: 'button', onclick: () => markSent(g, true) }, 'I’ve sent it'),
+      h(
+        'button',
+        {
+          class: 'btn small',
+          type: 'button',
+          onclick: () => {
+            state.stepFor = null;
+            render();
+          },
+        },
+        'Not yet'
+      )
+    )
+  );
+}
+
+function actionsBar(g, r) {
+  const nothing = g.stuck.length === 0 && g.cantTell.length === 0;
+  if (nothing) {
+    return h('div', { class: 'actions quiet' }, g.isUnassigned ? 'Nothing to do here.' : `Nothing is stuck for ${g.name}, so there is nothing to send this week.`);
+  }
+
+  const saved = state.settings.emails[g.key] || '';
+  const REMEMBER = 'type it once, it is remembered';
+  const stateEl = h('span', { class: 'state' + (saved ? ' ok' : '') }, saved ? '✓ saved on this computer' : REMEMBER);
+  const input = h('input', {
+    type: 'email',
+    id: 'to',
+    value: saved,
+    placeholder: 'name@company.com',
+    autocomplete: 'off',
+    oninput: (e) => {
+      const v = e.target.value.trim();
+      if (!v) {
+        stateEl.className = 'state';
+        stateEl.textContent = REMEMBER;
+      } else if (isValidEmail(v)) {
+        stateEl.className = 'state ok';
+        stateEl.textContent = 'looks good';
+      } else {
+        stateEl.className = 'state bad';
+        stateEl.textContent = 'that does not look like an email address';
+      }
+    },
+    onchange: (e) => {
+      const v = e.target.value.trim();
+      if (!v) {
+        delete state.settings.emails[g.key];
+        persist();
+        stateEl.className = 'state';
+        stateEl.textContent = REMEMBER;
+      } else if (isValidEmail(v)) {
+        state.settings.emails[g.key] = v;
+        persist();
+        stateEl.className = 'state ok';
+        stateEl.textContent = state.canRemember ? '✓ saved on this computer' : 'will be lost when you close this page';
+      }
+    },
+  });
+
+  const html = managerEmailHtml(g, r);
+  const text = managerPlainText(g, r);
+  const primary = !state.sent[g.key];
+
+  return h(
+    'div',
+    { class: 'actions' },
+    h('label', { for: 'to' }, g.isUnassigned ? 'Send to' : 'To'),
+    input,
+    stateEl,
+    h('span', { class: 'gap' }),
+    h(
+      'button',
+      {
+        class: 'btn' + (primary ? ' primary' : ''),
+        type: 'button',
+        onclick: async () => {
+          const to = input.value.trim();
+          const ok = await copyRich(html, text);
+          const a = h('a', { href: mailtoUrl(isValidEmail(to) ? to : '', emailSubject(g, r), emailBodyText(g, r)) });
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          state.stepFor = g.key;
+          state.stepOk = ok;
+          render();
+        },
+      },
+      'Open in email'
+    ),
+    h(
+      'button',
+      {
+        class: 'btn',
+        type: 'button',
+        onclick: async () => toast((await copyRich(html, text)) ? 'Copied. Paste it into an email.' : 'Could not copy. Use Download HTML instead.'),
+      },
+      'Copy for email'
+    ),
+    h('button', { class: 'btn', type: 'button', onclick: () => download(fileBase(g) + '.html', managerHtmlDocument(g, r), 'text/html;charset=utf-8') }, 'Download HTML'),
+    h('button', { class: 'btn', type: 'button', onclick: () => download(fileBase(g) + '.csv', managerCsv(g), 'text/csv;charset=utf-8') }, 'Download CSV'),
+    h('span', { class: 'spacer' }),
+    h('button', { class: 'btn ghost', type: 'button', onclick: () => markSent(g, !state.sent[g.key]) }, state.sent[g.key] ? '✓ Marked as sent (undo)' : 'Mark as sent')
+  );
+}
+
+// ---------- start ----------
+render();
+if (location.hash === '#sample') loadBytes(new TextEncoder().encode(SAMPLE_CSV), 'sample-export.csv', SAMPLE_AS_OF);
+
+})();
+
+</script>
+</body>
+</html>

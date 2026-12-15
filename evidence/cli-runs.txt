@@ -1,0 +1,68 @@
+### node cli/stuck.js tests/fixtures/cases/01-normal-small.csv --as-of 2026-11-30
+Counted days up to 30 Nov 2026. File: tests/fixtures/cases/01-normal-small.csv (UTF-8, separated by commas).
+6 rows in = 3 stuck + 2 on track + 1 finished + 0 to check + 0 merged duplicates (adds up)
+
+  Mike Torres: 2 stuck, 0 to check
+  Dana Wu: 1 stuck, 0 to check
+
+
+Wrote 5 files to out/cli/
+
+### node cli/stuck.js tests/fixtures/cases/20-mixed-date-formats.csv --as-of 2026-11-30
+Counted days up to 30 Nov 2026. File: tests/fixtures/cases/20-mixed-date-formats.csv (UTF-8, separated by commas).
+11 rows in = 10 stuck + 1 on track + 0 finished + 0 to check + 0 merged duplicates (adds up)
+
+  Mike Torres: 10 stuck, 0 to check
+
+i 1 date could be read two ways. Read as month/day/year (US), because other dates in the file only work that way.
+
+Wrote 3 files to out/cli/
+
+### node cli/stuck.js tests/fixtures/cases/30-blank-fields.csv --as-of 2026-11-30
+Counted days up to 30 Nov 2026. File: tests/fixtures/cases/30-blank-fields.csv (UTF-8, separated by commas).
+5 rows in = 3 stuck + 0 on track + 0 finished + 2 to check + 0 merged duplicates (adds up)
+
+  Mike Torres: 2 stuck, 2 to check
+  Unassigned (no hiring manager): 1 stuck, 0 to check
+
+i Skipped 1 completely blank line
+! Rows with no candidate name or email
+! Rows with no hiring manager (listed under Unassigned)
+! Rows with no status date (cannot tell how long they have waited)
+! Rows with a status I do not recognise
+
+Wrote 5 files to out/cli/
+
+### node cli/stuck.js tests/fixtures/cases/61-duplicates-conflicting.csv --as-of 2026-11-30
+Counted days up to 30 Nov 2026. File: tests/fixtures/cases/61-duplicates-conflicting.csv (UTF-8, separated by commas).
+10 rows in = 3 stuck + 2 on track + 0 finished + 0 to check + 5 merged duplicates (adds up)
+
+  Mike Torres: 2 stuck, 0 to check
+  Dana Wu: 1 stuck, 0 to check
+
+! Rows with no status date (cannot tell how long they have waited)
+! Same person and job listed with different details (kept the latest, please check) (5)
+
+Wrote 5 files to out/cli/
+
+### node cli/stuck.js tests/fixtures/cases/70-semicolon-separated.csv --as-of 2026-11-30
+Counted days up to 30 Nov 2026. File: tests/fixtures/cases/70-semicolon-separated.csv (UTF-8, separated by semicolons).
+1 row in = 1 stuck + 0 on track + 0 finished + 0 to check + 0 merged duplicates (adds up)
+
+  Mike Torres: 1 stuck, 0 to check
+
+
+Wrote 3 files to out/cli/
+
+### node cli/stuck.js tests/fixtures/cases/90-error-empty-file.csv --as-of 2026-11-30
+Problem: The file is empty. Export the applicants from Discovered again and make sure the file has data in it.
+
+### node cli/stuck.js tests/fixtures/cases/92-error-header-only.csv --as-of 2026-11-30
+Problem: The file has column headings but no applicants. Nothing to check. Export the applicants again and make sure the date range is right.
+
+### node cli/stuck.js tests/fixtures/cases/93-error-missing-required-column.csv --as-of 2026-11-30
+Problem: The file is missing a required column: Hiring Manager. The columns I found are: Candidate Name, Job Title, Status, Status Date. Check that you exported the applicant list with these columns.
+
+### node cli/stuck.js tests/fixtures/cases/95-error-excel-file.xlsx --as-of 2026-11-30
+Problem: This looks like an Excel file (or another zipped file), not a CSV. In Excel choose File > Save As > "CSV (Comma delimited)" and drop the new file in.
+
