@@ -12,7 +12,7 @@ Your file never leaves your computer. The page has no internet connection and se
 
 **Option A: download the finished file (easiest).**
 
-1. Open the project's **Releases** page: <https://github.com/aravindraju98/stuck-candidates/releases>. From the repository's front page it is the **Releases** link in the right-hand column. (The repository is private, so you must be signed in to GitHub with an account that has been given access.)
+1. Open the project's **Releases** page: <https://github.com/aravindraju98/stuck-candidates/releases>. From the repository's front page it is the **Releases** link in the right-hand column. 
 2. Open the newest release (**v1.0.0**) and, under **Assets**, download **`stuck-candidates-v1.0.0.zip`** (or just **`stuck-candidates.html`**).
 3. Extract the zip (right-click, **Extract All**), then **double-click `stuck-candidates.html`**. It opens in your normal web browser (Chrome, Edge, Firefox or Safari).
 4. Press **Try it with the made-up sample file** to see how it works, or drop in your own CSV export.
