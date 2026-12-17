@@ -191,3 +191,7 @@ body.dragging::after {
 @media print {
   .steps-panel { display: none !important; }
 }
+
+/* a list too long for an email: say why, offer the CSV */
+.actions.toolong { background: #fff8eb; border-color: #f0d98a; }
+.toolong-note { flex: 1 1 100%; }

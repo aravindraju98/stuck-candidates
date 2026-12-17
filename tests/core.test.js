@@ -6,8 +6,9 @@ import { dirname, join } from 'node:path';
 
 import { run, prepare, evaluate, prepareBytes, UNASSIGNED_KEY } from '../src/core/pipeline.js';
 import { UserError } from '../src/core/errors.js';
-import { parseDate, inferOrder } from '../src/core/dates.js';
-import { managerCsv, allManagersCsv, safeCell, emailBodyText, emailSubject, mailtoUrl, managerEmailHtml } from '../src/core/export.js';
+import { parseDate } from '../src/core/dates.js';
+import { managerCsv, allManagersCsv, safeCell, emailBodyText, emailSubject, mailtoUrl, managerEmailHtml, managerHtmlDocument, tooLongForEmail, EMAIL_MAX_ROWS } from '../src/core/export.js';
+import { parseCsv } from '../src/core/csv.js';
 import { sanitizeSettings, importSettingsText, isValidEmail } from '../src/core/settings.js';
 import { DEMO_CSV, DEMO_AS_OF } from '../build/demo-data.js';
 
@@ -110,6 +111,65 @@ test('demo data: matches the hand count, and the urgency setting changes it', ()
   assert.equal(find(urgent, 'jordan reyes').stuck.some((a) => a.name === 'Luis Ortega'), true);
 });
 
+test('stuck rows are tinted: amber when up to 3 days over the limit, red when more', () => {
+  const { report } = run(enc(DEMO_CSV), { asOf: DEMO_AS_OF });
+  const casey = find(report, 'casey nguyen'); // Hugo Park is 3 over, Ravi Menon 1 over, Elena Vega 9 over
+  const html = managerEmailHtml(casey, report);
+  const rowOf = (name) => html.split('<tr>').find((r) => r.includes(name));
+  assert.ok(rowOf('Hugo Park').includes('background:#fff6e5'), 'exactly 3 over is amber');
+  assert.ok(rowOf('Ravi Menon').includes('background:#fff6e5'));
+  assert.ok(rowOf('Elena Vega').includes('background:#fdecea'), '9 over is red');
+  assert.ok(!rowOf('Elena Vega').includes('#fff6e5'));
+  assert.ok(html.includes('Amber: up to 3 days over the limit'), 'the page explains the colours');
+  // nothing stuck: no legend
+  const quiet = find(run(enc(DEMO_CSV), { asOf: '2026-11-01' }).report, 'casey nguyen');
+  assert.ok(!managerEmailHtml(quiet, run(enc(DEMO_CSV), { asOf: '2026-11-01' }).report).includes('Amber:'));
+});
+
+test('the candidate email is its own column, in the stuck table and the could-not-check table', () => {
+  const csv = [HEAD, 'Ann A,ann@example.com,Plumber,Mike,New candidate,2026-11-01,', 'No Mail,,Plumber,Mike,New candidate,2026-11-01,', 'Odd O,odd@example.com,Plumber,Mike,New candidate,,'].join('\n');
+  const { report } = doRun(csv);
+  const html = managerEmailHtml(find(report, 'mike'), report);
+  const headers = [...html.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
+  assert.deepEqual(headers.slice(0, 3), ['Candidate', 'Email', 'Job']); // stuck table
+  assert.deepEqual(headers.slice(6, 9), ['Candidate', 'Email', 'Job']); // could-not-check table
+  const cells = (name) => html.split('<tr>').find((r) => r.includes(name)).split('</td>').map((c) => c.replace(/<[^>]*>/g, ''));
+  assert.equal(cells('Ann A')[1], 'ann@example.com');
+  assert.ok(!cells('Ann A')[0].includes('ann@example.com'), 'email is no longer under the name');
+  assert.equal(cells('No Mail')[1], 'no email');
+  assert.equal(cells('Odd O')[1], 'odd@example.com');
+});
+
+test('exports carry the email column too: CSV, downloaded HTML page and the all-managers CSV', () => {
+  const csv = [HEAD, 'Ann A,ann@example.com,Plumber,Mike,New candidate,2026-11-01,', 'No Mail,,Plumber,Mike,New candidate,2026-11-01,'].join('\n');
+  const { report } = doRun(csv);
+  const g = find(report, 'mike');
+  for (const text of [managerCsv(g), allManagersCsv(report)]) {
+    const rows = parseCsv(text.replace('\ufeff', '')).records.map((r) => r.cells);
+    assert.deepEqual(rows[0].slice(0, 4), ['List', 'Hiring Manager', 'Candidate', 'Email']);
+    assert.equal(rows.find((r) => r[2] === 'Ann A')[3], 'ann@example.com');
+    assert.equal(rows.find((r) => r[2] === 'No Mail')[3], '');
+  }
+  const page = managerHtmlDocument(g, report);
+  assert.ok(page.includes('>Email</th>') && page.includes('>ann@example.com</td>') && page.includes('no email'));
+  assert.ok(!/white-space:normal|word-break:break-all/.test(page), 'addresses are kept whole');
+});
+
+test('a list of more than 10 rows is too long for email (stuck plus could-not-check); 10 is fine', () => {
+  assert.equal(EMAIL_MAX_ROWS, 10);
+  const mk = (stuck, cantTell) => {
+    const rows = [HEAD];
+    for (let i = 0; i < stuck; i++) rows.push(`S${i},s${i}@x.com,Plumber,Mike,New candidate,2026-11-01,`);
+    for (let i = 0; i < cantTell; i++) rows.push(`C${i},c${i}@x.com,Plumber,Mike,New candidate,,`);
+    return find(doRun(rows.join('\n')).report, 'mike');
+  };
+  assert.equal(tooLongForEmail(mk(10, 0)), false, 'exactly 10 stuck is fine');
+  assert.equal(tooLongForEmail(mk(11, 0)), true, '11 stuck is too long');
+  assert.equal(tooLongForEmail(mk(6, 4)), false, '6 stuck + 4 could-not-check = 10 is fine');
+  assert.equal(tooLongForEmail(mk(6, 5)), true, '6 + 5 = 11 is too long: the email would hold both lists');
+  assert.equal(tooLongForEmail(mk(0, 11)), true);
+});
+
 // ---------------------------------------------------------------------------
 // Boundaries
 // ---------------------------------------------------------------------------
@@ -162,18 +222,20 @@ test('dates: every format in the sample is read', () => {
   assert.equal(parseDate('45992').iso, '2025-12-01'); // 334 days later
 });
 
-test('dates: day/month is detected from the file, and only guessed when nothing proves it', () => {
-  const dmy = inferOrder(['25/11/2026', '03/04/2026']);
-  assert.equal(dmy.order, 'DMY');
-  assert.equal(parseDate('03/04/2026', dmy.order).iso, '2026-04-03');
-  const mdy = inferOrder(['11/25/2026', '03/04/2026']);
-  assert.equal(parseDate('03/04/2026', mdy.order).iso, '2026-03-04');
-  const guess = inferOrder(['03/04/2026']);
-  assert.equal(guess.assumed, true);
-
-  const { prepared } = doRun([HEAD, 'A,a@x.com,Plumber,Mike,New candidate,03/04/2026,'].join('\n'));
-  const w = prepared.warnings.find((x) => x.code === 'ambiguous_dates');
-  assert.ok(w && /assumed/.test(w.title));
+test('dates: slash dates are always US month/day/year; anything else is reported, never reinterpreted', () => {
+  assert.equal(parseDate('11/12/2026').iso, '2026-11-12'); // 12 November
+  assert.equal(parseDate('03/04/2026').iso, '2026-03-04'); // 4 March, not 3 April
+  assert.equal(parseDate('11/12/26').iso, '2026-11-12'); // two-digit year
+  assert.equal(parseDate('11-20-2026').iso, '2026-11-20');
+  assert.equal(parseDate('25/11/2026').error, true); // there is no month 25: not turned into 25 November
+  assert.equal(parseDate('31/12/2026').error, true);
+  assert.equal(parseDate('12.11.2026').error, true); // dots are not US style
+  // the same answer whatever else is in the file
+  const withProof = doRun([HEAD, 'A,a@x.com,Plumber,Mike,New candidate,03/04/2026,', 'B,b@x.com,Plumber,Mike,New candidate,25/11/2026,'].join('\n'));
+  assert.equal(withProof.prepared.apps.find((a) => a.name === 'A').iso, '2026-03-04');
+  const bad = withProof.prepared.warnings.find((w) => w.code === 'bad_date');
+  assert.ok(bad.items[0].text.includes('looks like day/month/year, but dates are read as month/day/year'));
+  assert.ok(!withProof.prepared.warnings.some((w) => w.code === 'ambiguous_dates' || w.code === 'date_conflict'), 'no guessing warnings any more');
 });
 
 test('dates: impossible and odd values are reported, not guessed', () => {
@@ -203,7 +265,13 @@ test('blank hiring manager goes to Unassigned; blank date and unknown status go 
   assert.equal(m.cantTell.length, 3);
   assert.match(m.cantTell.find((a) => a.name === 'B').problem, /No status date/);
   assert.match(m.cantTell.find((a) => a.name === 'C').problem, /Pending Review/);
-  assert.match(m.cantTell.find((a) => a.name === 'D').problem, /after the report date/);
+  const future = m.cantTell.find((a) => a.name === 'D');
+  assert.equal(future.problem, 'Status date (25 Dec 2026) is 25 days in the future');
+  assert.equal(future.action, 'Check the status date');
+  assert.ok(!/as of|Discovered|report date/i.test(future.problem + ' ' + future.action), 'no mention of the as-of date or Discovered');
+  // singular
+  const one = doRun([HEAD, 'E,e@x.com,Plumber,Mike,New candidate,2026-12-01,'].join('\n')).report;
+  assert.equal(find(one, 'mike').cantTell[0].problem, 'Status date (1 Dec 2026) is 1 day in the future');
   assert.equal(report.ledger.balanced, true);
   for (const code of ['no_manager', 'no_date', 'unknown_status']) assert.ok(prepared.warnings.some((w) => w.code === code), code);
 });

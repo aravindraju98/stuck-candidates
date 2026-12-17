@@ -1,4 +1,5 @@
-Wrote 45 files to tests/fixtures/cases/
+Wrote 46 files to tests/fixtures/cases/
+Wrote 7 messy datasets to datasets/
 PASS  drop zone can be reached and used with the keyboard
 PASS  older export: a clear warning with a one-click fix
 PASS  the fix sets the date and the warning goes away
@@ -14,8 +15,18 @@ PASS  the email link carries the address and subject
 PASS  "I've sent it" updates the progress and marks the manager
 PASS  the header shows it too, and the primary button steps back
 PASS  it can be undone
+PASS  next Monday: the saved email address is already filled in
 PASS  a manager with nothing stuck gets a calm message, not email buttons
 PASS  no progress bar when nobody needs an email
 PASS  dropping a file anywhere on the report screen loads it
 PASS  the drop overlay is gone afterwards
+PASS  messy dataset 01-european-excel-export: opens, lists managers, every row accounted for  -> 513 ms
+PASS  messy dataset 02-copy-paste-chaos: opens, lists managers, every row accounted for  -> 514 ms
+PASS  messy dataset 03-duplicates-and-multi-job: opens, lists managers, every row accounted for  -> 515 ms
+PASS  messy dataset 04-date-disasters: opens, lists managers, every row accounted for  -> 513 ms
+PASS  messy dataset 05-ten-thousand-rows: opens, lists managers, every row accounted for  -> 532 ms
+PASS  messy dataset 06-broken-and-hostile: opens, lists managers, every row accounted for  -> 518 ms
+PASS  messy dataset 07-a-real-monday: opens, lists managers, every row accounted for  -> 510 ms
+PASS  a list over 10 rows switches email off and offers the CSV only  -> Open in email (off) | Copy for email (off) | Download CSV | Mark as sent
+PASS  hostile names are shown as plain text (no injected tags in the page)
 No browser errors or warnings.

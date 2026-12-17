@@ -132,7 +132,7 @@ export const CASES = [
   // ------------------------------------------------------------------ dates
   {
     id: '20-mixed-date-formats',
-    title: 'The same day (10 Nov 2026) written ten ways, plus one proving month/day',
+    title: 'The same day (10 Nov 2026) written ten ways (11/10/2026 is month/day, US style)',
     content: lines(
       HEAD,
       'N1,n1@example.com,Plumber,Mike Torres,New candidate,2026-11-10,',
@@ -150,37 +150,49 @@ export const CASES = [
     expect: {
       ledger: { rowsIn: 11, stuck: 10, ok: 1, final: 0, cantTell: 0, mergedAway: 0 },
       dates: { N1: '2026-11-10', N2: '2026-11-10', N3: '2026-11-10', N4: '2026-11-10', N5: '2026-11-10', N6: '2026-11-10', N7: '2026-11-10', N8: '2026-11-10', N9: '2026-11-10', N10: '2026-11-10', Proof: '2026-11-25' },
-      dateOrder: 'MDY',
-      warnings: ['ambiguous_dates'],
       noWarnings: ['bad_date', 'no_date'],
     },
   },
   {
-    id: '21-day-month-file',
-    title: 'A file where 25/11/2026 proves day/month, so 03/04/2026 is 3 April',
+    id: '21-day-month-dates-are-not-guessed',
+    title: 'Dates are US month/day/year: 25/11/2026 cannot be, so it is reported (not turned into 25 Nov); 03/04/2026 is 4 March; 12/11/2026 is 11 December, which is in the future',
     content: lines(
       HEAD,
       'A,a@example.com,Plumber,Mike Torres,New candidate,25/11/2026,',
       'B,b@example.com,Plumber,Mike Torres,New candidate,03/04/2026,',
       'C,c@example.com,Plumber,Mike Torres,New candidate,12/11/2026,'
     ),
-    expect: { dateOrder: 'DMY', dates: { A: '2026-11-25', B: '2026-04-03', C: '2026-11-12' }, ledger: { rowsIn: 3, stuck: 2, ok: 1, final: 0, cantTell: 0, mergedAway: 0 } },
+    expect: {
+      ledger: { rowsIn: 3, stuck: 1, ok: 0, final: 0, cantTell: 2, mergedAway: 0 },
+      stuck: { 'mike torres': ['B'] },
+      cantTell: { 'mike torres': ['A', 'C'] },
+      dates: { B: '2026-03-04', C: '2026-12-11' },
+      warnings: ['bad_date'],
+      problems: { A: 'could not be read as a month/day/year date', C: 'is 11 days in the future' },
+      warningItemHas: { bad_date: 'looks like day/month/year' },
+    },
   },
   {
-    id: '22-ambiguous-dates-no-proof',
-    title: 'Only unclear dates: month/day is assumed and the user is told it is a guess',
+    id: '22-us-dates-no-warning-needed',
+    title: 'Unclear-looking dates are simply US dates: 03/04/2026 is 4 March, 05/06/2026 is 6 May, and nothing is flagged',
     content: lines(HEAD, 'A,a@example.com,Plumber,Mike Torres,New candidate,03/04/2026,', 'B,b@example.com,Plumber,Mike Torres,New candidate,05/06/2026,'),
-    expect: { dateOrder: 'MDY', dates: { A: '2026-03-04', B: '2026-05-06' }, warnings: ['ambiguous_dates'], warningTitleHas: { ambiguous_dates: 'assumed' } },
+    expect: { dates: { A: '2026-03-04', B: '2026-05-06' }, noWarnings: ['bad_date', 'no_date'], exactWarnings: [] },
   },
   {
-    id: '23-both-orders-conflict',
-    title: 'One date only works as month/day, another only as day/month',
+    id: '23-day-month-next-to-month-day',
+    title: 'A valid US date and a day/month date in the same file: the first is read, the second is reported',
     content: lines(HEAD, 'A,a@example.com,Plumber,Mike Torres,New candidate,11/25/2026,', 'B,b@example.com,Plumber,Mike Torres,New candidate,25/11/2026,'),
-    expect: { dates: { A: '2026-11-25', B: '2026-11-25' }, warnings: ['date_conflict'] },
+    expect: { ledger: { rowsIn: 2, stuck: 0, ok: 1, final: 0, cantTell: 1, mergedAway: 0 }, dates: { A: '2026-11-25' }, cantTell: { 'mike torres': ['B'] }, warnings: ['bad_date'] },
+  },
+  {
+    id: '26-dots-are-not-us-style',
+    title: 'Dotted dates (12.11.2026) are European, so they are refused and reported',
+    content: lines(HEAD, 'A,a@example.com,Plumber,Mike Torres,New candidate,12.11.2026,'),
+    expect: { ledger: { rowsIn: 1, stuck: 0, ok: 0, final: 0, cantTell: 1, mergedAway: 0 }, warnings: ['bad_date'] },
   },
   {
     id: '24-future-and-unreadable-dates',
-    title: 'Dates after the report date, impossible dates, words: all go to "could not check"',
+    title: 'Dates in the future, impossible dates, words: all go to "could not check"',
     content: lines(
       HEAD,
       'Future,f@example.com,Plumber,Mike Torres,New candidate,2026-12-25,',
@@ -195,6 +207,7 @@ export const CASES = [
       ledger: { rowsIn: 7, stuck: 0, ok: 1, final: 0, cantTell: 6, mergedAway: 0 },
       cantTell: { 'mike torres': ['Ancient', 'Feb30', 'Future', 'Month13', 'Typo', 'Words'] },
       warnings: ['bad_date'],
+      problems: { Future: 'is 25 days in the future' },
     },
   },
   {

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import './make-fixtures.js'; // the test CSV files are written fresh, they are not kept in git
+import './make-messy-datasets.js';
 import { DEMO_CSV } from '../build/demo-data.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -176,6 +177,16 @@ try {
   check('it can be undone', (await text('.side')).includes('Emails sent: 0 of 2'));
   await shot('05-manager-view');
 
+  // ---- the saved address comes back next time ----
+  await send('Page.navigate', { url: page });
+  await sleep(700);
+  await chooseFile(sample);
+  await click('.mgr', 'Casey Nguyen');
+  await sleep(300);
+  check('next Monday: the saved email address is already filled in', (await js(`document.getElementById('to').value`)) === 'casey@example.com');
+  await click('.mgr', 'Jordan Reyes');
+  await sleep(200);
+
   // ---- nothing stuck ----
   await chooseFile(allFinished);
   await sleep(300);
@@ -190,6 +201,34 @@ try {
   await sleep(500);
   check('dropping a file anywhere on the report screen loads it', (await text('.topbar')).includes('dropped.csv'));
   check('the drop overlay is gone afterwards', (await js(`!document.body.classList.contains('dragging')`)) === true);
+
+  // ---- the messy datasets, on the real page ----
+  const datasets = ['01-european-excel-export', '02-copy-paste-chaos', '03-duplicates-and-multi-job', '04-date-disasters', '05-ten-thousand-rows', '06-broken-and-hostile', '07-a-real-monday'];
+  for (const name of datasets) {
+    const t0 = Date.now();
+    await chooseFile(join(root, 'datasets', name + '.csv').replaceAll('\\', '/'));
+    let shown = false;
+    for (let i = 0; i < 200 && !shown; i++) {
+      shown = await js(`!!document.querySelector('.sheet') || !!document.querySelector('.error')`);
+      if (!shown) await sleep(50);
+    }
+    const t = await text();
+    const ok = (await js(`!!document.querySelector('.sheet')`)) && !(await js(`!!document.querySelector('.error')`)) && /accounted for/.test(t);
+    check(`messy dataset ${name}: opens, lists managers, every row accounted for`, ok, `${Date.now() - t0} ms`);
+    if (name === '07-a-real-monday') {
+      // Jordan Reyes has 29 stuck here: too long for an email
+      await click('.mgr', 'Jordan Reyes');
+      await sleep(200);
+      const labels = await js(`[...document.querySelectorAll('.actions button')].map(b => b.innerText + (b.disabled ? ' (off)' : '')).join(' | ')`);
+      check('a list over 10 rows switches email off and offers the CSV only', labels === 'Open in email (off) | Copy for email (off) | Download CSV | Mark as sent' && (await text('.actions')).includes('too many to read in an email'), labels);
+      await shot('09-too-long-for-email');
+    }
+    if (name === '06-broken-and-hostile' || name === '07-a-real-monday') await shot('07-dataset-' + name.slice(0, 2));
+  }
+  // the hostile file must not have run anything on the page
+  await chooseFile(join(root, 'datasets', '06-broken-and-hostile.csv').replaceAll('\\', '/'));
+  await sleep(400);
+  check('hostile names are shown as plain text (no injected tags in the page)', (await js(`document.querySelectorAll('.sheet script, .sheet img, .sheet iframe').length`)) === 0 && (await js(`document.querySelector('.sheet').innerText.includes('<script>')`)) === true);
 } catch (e) {
   results.push('FAIL  script stopped: ' + e.message);
 }

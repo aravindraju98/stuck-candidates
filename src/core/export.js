@@ -103,9 +103,13 @@ const FONT = 'font-family:Segoe UI,Arial,Helvetica,sans-serif;';
 const TH = `${FONT}text-align:left;font-size:12px;color:#444;background:#f1f3f5;padding:8px 10px;border-bottom:2px solid #d0d5db;`;
 const TD = `${FONT}font-size:13px;color:#1b1f23;padding:8px 10px;border-bottom:1px solid #e3e6ea;vertical-align:top;`;
 
+// Row colours (kept here so the page, the email and the downloaded file all agree).
+const MILD_DAYS = 3; // up to this many days over the limit = amber, more = red
+const AMBER = { text: '#b54708', tint: '#fff6e5', bar: '#f79009' };
+const RED = { text: '#b42318', tint: '#fdecea', bar: '#d92d20' };
+
 function candidateCell(a) {
   let html = `<div style="font-weight:600;">${esc(a.name || '(no name)')}</div>`;
-  if (a.email) html += `<div style="color:#555;font-size:12px;">${esc(a.email)}</div>`;
   for (const n of a.notes) html += `<div style="color:#8a5a00;font-size:12px;margin-top:3px;">&#9888; ${esc(n)}</div>`;
   if (a.alsoApplied && a.alsoApplied.length) {
     html += `<div style="color:#555;font-size:12px;margin-top:3px;">Also applied for: ${esc(a.alsoApplied.join(', '))}</div>`;
@@ -113,18 +117,28 @@ function candidateCell(a) {
   return html;
 }
 
+// The candidate's email gets its own column. An address stays on one line so it can be read and copied whole.
+function emailCell(a, style) {
+  const text = a.email ? esc(a.email) : '<span style="color:#888;">no email</span>';
+  return `<td style="${style}white-space:nowrap;">${text}</td>`;
+}
+
 function stuckTable(list) {
   let html = `<table style="border-collapse:collapse;width:100%;max-width:980px;${FONT}">`;
-  html += `<tr><th style="${TH}">Candidate</th><th style="${TH}">Job</th><th style="${TH}">Why they are stuck</th><th style="${TH}">Days</th><th style="${TH}">Next action</th></tr>`;
+  html += `<tr><th style="${TH}">Candidate</th><th style="${TH}">Email</th><th style="${TH}">Job</th><th style="${TH}">Why they are stuck</th><th style="${TH}">Days</th><th style="${TH}">Next action</th></tr>`;
   for (const a of list) {
+    // A little over the limit is amber, well over is red: the whole row is tinted so the worst cases stand out.
+    const tone = a.overdue <= MILD_DAYS ? AMBER.text : RED.text;
+    const tint = a.overdue <= MILD_DAYS ? AMBER.tint : RED.tint;
+    const bar = a.overdue <= MILD_DAYS ? AMBER.bar : RED.bar;
+    const cell = `${TD}background:${tint};`;
     html += '<tr>';
-    html += `<td style="${TD}">${candidateCell(a)}</td>`;
-    html += `<td style="${TD}">${esc(a.job)}<div style="color:#555;font-size:12px;">${esc(a.urgencyLabel)} job</div></td>`;
-    html += `<td style="${TD}"><div style="font-weight:600;">${esc(a.status)}</div><div>${esc(a.why)}</div></td>`;
-    // a little over the limit is amber, well over is red, so the worst cases stand out
-    const tone = a.overdue <= 3 ? '#b54708' : '#b42318';
-    html += `<td style="${TD}white-space:nowrap;"><div style="font-weight:700;font-size:15px;color:${tone};">${a.days} days</div><div style="color:#555;font-size:12px;">limit ${a.limit}, over by ${a.overdue}</div></td>`;
-    html += `<td style="${TD}">${esc(a.action)}</td>`;
+    html += `<td style="${cell}border-left:5px solid ${bar};">${candidateCell(a)}</td>`;
+    html += emailCell(a, cell);
+    html += `<td style="${cell}">${esc(a.job)}<div style="color:#555;font-size:12px;">${esc(a.urgencyLabel)} job</div></td>`;
+    html += `<td style="${cell}"><div style="font-weight:600;">${esc(a.status)}</div><div>${esc(a.why)}</div></td>`;
+    html += `<td style="${cell}white-space:nowrap;"><div style="font-weight:700;font-size:15px;color:${tone};">${a.days} days</div><div style="color:#555;font-size:12px;">limit ${a.limit}, over by ${a.overdue}</div></td>`;
+    html += `<td style="${cell}">${esc(a.action)}</td>`;
     html += '</tr>';
   }
   return html + '</table>';
@@ -132,10 +146,11 @@ function stuckTable(list) {
 
 function cantTellTable(list) {
   let html = `<table style="border-collapse:collapse;width:100%;max-width:980px;${FONT}">`;
-  html += `<tr><th style="${TH}">Candidate</th><th style="${TH}">Job</th><th style="${TH}">Status</th><th style="${TH}">Problem</th></tr>`;
+  html += `<tr><th style="${TH}">Candidate</th><th style="${TH}">Email</th><th style="${TH}">Job</th><th style="${TH}">Status</th><th style="${TH}">Problem</th></tr>`;
   for (const a of list) {
     html += '<tr>';
     html += `<td style="${TD}">${candidateCell(a)}</td>`;
+    html += emailCell(a, TD);
     html += `<td style="${TD}">${esc(a.job)}</td>`;
     html += `<td style="${TD}">${esc(a.status)}</td>`;
     html += `<td style="${TD}">${esc(a.problem)}. ${esc(a.action)}.</td>`;
@@ -154,6 +169,12 @@ export function managerEmailHtml(group, report) {
     ? `${n} ${plural(n, 'candidate is', 'candidates are')} waiting on you, most overdue first.`
     : 'Nothing is stuck. No action needed.';
   html += '</p>';
+  if (n) {
+    html += `<p style="${FONT}font-size:12px;color:#555;margin:0 0 10px 0;">`;
+    html += `<span style="display:inline-block;width:10px;height:10px;background:${AMBER.bar};margin-right:4px;"></span>Amber: up to ${MILD_DAYS} days over the limit. `;
+    html += `<span style="display:inline-block;width:10px;height:10px;background:${RED.bar};margin:0 4px 0 10px;"></span>Red: more than ${MILD_DAYS} days over.`;
+    html += '</p>';
+  }
   if (n) html += stuckTable(group.stuck);
   if (group.cantTell.length) {
     html += `<h3 style="${FONT}font-size:14px;margin:20px 0 4px 0;">Could not check (${group.cantTell.length})</h3>`;
@@ -225,6 +246,14 @@ export function emailBodyText(group, report, maxEncoded = 1400) {
 
 export function mailtoUrl(to, subject, body) {
   return `mailto:${encodeURIComponent(to || '').replace(/%40/g, '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+// A list with more rows than this is too long to read in an email (stuck plus could-not-check candidates),
+// so the page switches the email buttons off and offers the CSV download only.
+export const EMAIL_MAX_ROWS = 10;
+
+export function tooLongForEmail(group) {
+  return group.stuck.length + group.cantTell.length > EMAIL_MAX_ROWS;
 }
 
 export function safeFileName(text) {

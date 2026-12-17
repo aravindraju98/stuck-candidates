@@ -201,6 +201,10 @@ body.dragging::after {
   .steps-panel { display: none !important; }
 }
 
+/* a list too long for an email: say why, offer the CSV */
+.actions.toolong { background: #fff8eb; border-color: #f0d98a; }
+.toolong-note { flex: 1 1 100%; }
+
 </style>
 </head>
 <body>
@@ -498,82 +502,40 @@ function fullYear(y) {
 }
 
 const RE_ISO = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s,].*)?$/;
-const RE_NUM = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?:[T\s,].*)?$/;
+const RE_NUM = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4}|\d{2})(?:[T\s,].*)?$/; // month/day/year; dots are not US style, so 12.11.2026 is refused
 const RE_DMY_TEXT = /^(?:[A-Za-z]{3,9},?\s+)?(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]+([A-Za-z]{3,9})\.?[\s\-/.,]+(\d{4}|\d{2})(?:[T\s,].*)?$/;
 const RE_MDY_TEXT = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?:[T\s,].*)?$/;
 const RE_SERIAL = /^(\d{5})(?:\.\d+)?$/;
 
-// Look at every slash/dash date in the file to decide whether it is month/day or day/month.
-// A value like 11/25/2026 can only be month/day. 25/11/2026 can only be day/month.
-// Returns { order: 'MDY' | 'DMY', proofMDY, proofDMY, ambiguousCount, assumed }.
-function inferOrder(rawDates) {
-  let proofMDY = 0;
-  let proofDMY = 0;
-  let ambiguousCount = 0;
-  for (const raw of rawDates) {
-    const m = RE_NUM.exec(cleanText(raw));
-    if (!m) continue;
-    const a = +m[1];
-    const b = +m[2];
-    if (a > 12 && b <= 12) proofDMY++;
-    else if (b > 12 && a <= 12) proofMDY++;
-    else if (a <= 12 && b <= 12 && a !== b) ambiguousCount++;
-  }
-  let order = 'MDY';
-  let assumed = false;
-  if (proofDMY > proofMDY) order = 'DMY';
-  else if (proofDMY === proofMDY) assumed = ambiguousCount > 0; // no proof either way: we are guessing
-  return { order, proofMDY, proofDMY, ambiguousCount, assumed };
-}
-
-// Read one date. Returns { iso: 'YYYY-MM-DD', ambiguous } or { error: true }.
-function parseDate(raw, order = 'MDY') {
+// Dates from Discovered are US format: month/day/year. `11/12/2026` is 12 November 2026.
+// This is an assumption (see the README), so it is never worked out from the file:
+// a value that cannot be month/day/year (for example 25/11/2026) is NOT reinterpreted, it is reported as unreadable.
+// Read one date. Returns { iso: 'YYYY-MM-DD' } or { error: true }.
+function parseDate(raw) {
   const s = cleanText(raw);
   if (!s) return { error: true };
   let m;
 
   if ((m = RE_ISO.exec(s))) {
     const iso = make(+m[1], +m[2], +m[3]);
-    return iso ? { iso, ambiguous: false } : { error: true };
+    return iso ? { iso } : { error: true };
   }
 
   if ((m = RE_NUM.exec(s))) {
-    const a = +m[1];
-    const b = +m[2];
-    const y = fullYear(+m[3]);
-    let month;
-    let day;
-    let ambiguous = false;
-    if (a > 12) {
-      day = a;
-      month = b;
-    } else if (b > 12) {
-      month = a;
-      day = b;
-    } else {
-      ambiguous = a !== b;
-      if (order === 'DMY') {
-        day = a;
-        month = b;
-      } else {
-        month = a;
-        day = b;
-      }
-    }
-    const iso = make(y, month, day);
-    return iso ? { iso, ambiguous } : { error: true };
+    const iso = make(fullYear(+m[3]), +m[1], +m[2]); // month first, then day
+    return iso ? { iso } : { error: true };
   }
 
   if ((m = RE_DMY_TEXT.exec(s))) {
     const month = MONTHS[m[2].slice(0, 3).toLowerCase()];
     const iso = month ? make(fullYear(+m[3]), month, +m[1]) : null;
-    return iso ? { iso, ambiguous: false } : { error: true };
+    return iso ? { iso } : { error: true };
   }
 
   if ((m = RE_MDY_TEXT.exec(s))) {
     const month = MONTHS[m[1].slice(0, 3).toLowerCase()];
     const iso = month ? make(+m[3], month, +m[2]) : null;
-    return iso ? { iso, ambiguous: false } : { error: true };
+    return iso ? { iso } : { error: true };
   }
 
   if ((m = RE_SERIAL.exec(s))) {
@@ -582,11 +544,17 @@ function parseDate(raw, order = 'MDY') {
     if (serial >= 25000 && serial <= 80000) {
       const dt = new Date(Date.UTC(1899, 11, 30) + serial * 86400000);
       const iso = make(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
-      return iso ? { iso, ambiguous: false } : { error: true };
+      return iso ? { iso } : { error: true };
     }
   }
 
   return { error: true };
+}
+
+// A number-and-slash date that only makes sense as day/month (25/11/2026). Used to explain why it was refused.
+function looksDayMonth(raw) {
+  const m = RE_NUM.exec(cleanText(raw));
+  return !!m && +m[1] > 12 && +m[2] <= 12;
 }
 
 function dayNumber(iso) {
@@ -843,10 +811,6 @@ function prepare(text, options = {}) {
   const ix = cols.index;
   const cell = (cells, field) => (field in ix && ix[field] < cells.length ? cleanText(cells[ix[field]]) : '');
 
-  // Decide month/day or day/month from the whole file before reading any single date.
-  const rawDates = dataRecords.map((r) => cell(r.cells, 'date'));
-  const order = inferOrder(rawDates);
-
   const width = header.cells.length;
   const rows = [];
   for (const rec of dataRecords) {
@@ -876,41 +840,23 @@ function prepare(text, options = {}) {
     if (!row.dateRaw) {
       row.dateProblem = 'blank';
     } else {
-      const d = parseDate(row.dateRaw, order.order);
+      const d = parseDate(row.dateRaw);
       if (d.error) {
         row.dateProblem = 'unreadable';
       } else {
         row.iso = d.iso;
-        if (d.ambiguous) row.ambiguousDate = true;
       }
     }
     rows.push(row);
   }
 
-  // ----- warnings that explain the dates -----
-  const orderLabel = order.order === 'MDY' ? 'month/day/year (US)' : 'day/month/year';
-  if (order.proofMDY && order.proofDMY) {
-    warnings.add('date_conflict', 'warn', 'Dates in the file disagree about month/day versus day/month', null, `Some dates only work as month/day and others only as day/month. Used ${orderLabel} where it was unclear.`);
-  }
-  const ambiguousRows = rows.filter((r) => r.ambiguousDate);
-  if (ambiguousRows.length) {
-    const why = order.assumed
-      ? `No date in the file proves the order, so I assumed ${orderLabel}.`
-      : `Read as ${orderLabel}, because other dates in the file only work that way.`;
-    warnings.add(
-      'ambiguous_dates',
-      'info',
-      `${ambiguousRows.length} ${plural(ambiguousRows.length, 'date')} could be read two ways. ${why}`,
-      null,
-      ''
-    );
-    ambiguousRows.forEach((r) => warnings.add('ambiguous_dates', 'info', '', r.line, `row ${r.line}: ${r.dateRaw}`));
-  }
-
   // ----- blank / unreadable / unknown -----
   for (const r of rows) {
     if (r.dateProblem === 'blank') warnings.add('no_date', 'warn', 'Rows with no status date (cannot tell how long they have waited)', r.line, `row ${r.line}: ${r.name || r.email || '(no name)'}`);
-    if (r.dateProblem === 'unreadable') warnings.add('bad_date', 'warn', 'Rows with a date I could not read', r.line, `row ${r.line}: "${r.dateRaw}"`);
+    if (r.dateProblem === 'unreadable') {
+      const hint = looksDayMonth(r.dateRaw) ? ' (looks like day/month/year, but dates are read as month/day/year)' : '';
+      warnings.add('bad_date', 'warn', 'Rows with a date I could not read (dates are read as month/day/year)', r.line, `row ${r.line}: "${r.dateRaw}"${hint}`);
+    }
     if (!r.managerRaw) warnings.add('no_manager', 'warn', 'Rows with no hiring manager (listed under Unassigned)', r.line, `row ${r.line}: ${r.name || r.email || '(no name)'}, ${r.job || 'no job'}`);
     if (!r.rule) warnings.add('unknown_status', 'warn', 'Rows with a status I do not recognise', r.line, `row ${r.line}: "${r.statusRaw || '(blank)'}"`);
     if (!r.name && !r.email) warnings.add('no_identity', 'warn', 'Rows with no candidate name or email', r.line, `row ${r.line}`);
@@ -966,7 +912,7 @@ function prepare(text, options = {}) {
       rowsIn: rows.length,
       columnsUsed: Object.keys(ix),
       unknownColumns: cols.unknown,
-      dateOrder: order,
+      dateFormat: 'month/day/year (US)',
       multiJobPeople: multiJob,
     },
     apps,
@@ -1159,7 +1105,7 @@ function judge(a, asOf, urgencyByJob) {
   }
   if (!a.iso) {
     out.verdict = 'cant_tell';
-    out.problem = a.dateProblem === 'unreadable' ? `Status date "${a.dateRaw}" could not be read` : 'No status date';
+    out.problem = a.dateProblem === 'unreadable' ? `Status date "${a.dateRaw}" could not be read as a month/day/year date` : 'No status date';
     out.action = 'Check the date in Discovered, then re-export';
     out.why = a.rule.reason;
     return out;
@@ -1168,8 +1114,9 @@ function judge(a, asOf, urgencyByJob) {
   out.days = days;
   if (days < 0) {
     out.verdict = 'cant_tell';
-    out.problem = `Status date (${prettyDate(a.iso)}) is after the report date`;
-    out.action = 'Check the date in Discovered, or change the "as of" date';
+    const ahead = -days;
+    out.problem = `Status date (${prettyDate(a.iso)}) is ${ahead} ${plural(ahead, 'day')} in the future`;
+    out.action = 'Check the status date';
     out.why = a.rule.reason;
     return out;
   }
@@ -1294,9 +1241,13 @@ const FONT = 'font-family:Segoe UI,Arial,Helvetica,sans-serif;';
 const TH = `${FONT}text-align:left;font-size:12px;color:#444;background:#f1f3f5;padding:8px 10px;border-bottom:2px solid #d0d5db;`;
 const TD = `${FONT}font-size:13px;color:#1b1f23;padding:8px 10px;border-bottom:1px solid #e3e6ea;vertical-align:top;`;
 
+// Row colours (kept here so the page, the email and the downloaded file all agree).
+const MILD_DAYS = 3; // up to this many days over the limit = amber, more = red
+const AMBER = { text: '#b54708', tint: '#fff6e5', bar: '#f79009' };
+const RED = { text: '#b42318', tint: '#fdecea', bar: '#d92d20' };
+
 function candidateCell(a) {
   let html = `<div style="font-weight:600;">${esc(a.name || '(no name)')}</div>`;
-  if (a.email) html += `<div style="color:#555;font-size:12px;">${esc(a.email)}</div>`;
   for (const n of a.notes) html += `<div style="color:#8a5a00;font-size:12px;margin-top:3px;">&#9888; ${esc(n)}</div>`;
   if (a.alsoApplied && a.alsoApplied.length) {
     html += `<div style="color:#555;font-size:12px;margin-top:3px;">Also applied for: ${esc(a.alsoApplied.join(', '))}</div>`;
@@ -1304,18 +1255,28 @@ function candidateCell(a) {
   return html;
 }
 
+// The candidate's email gets its own column. An address stays on one line so it can be read and copied whole.
+function emailCell(a, style) {
+  const text = a.email ? esc(a.email) : '<span style="color:#888;">no email</span>';
+  return `<td style="${style}white-space:nowrap;">${text}</td>`;
+}
+
 function stuckTable(list) {
   let html = `<table style="border-collapse:collapse;width:100%;max-width:980px;${FONT}">`;
-  html += `<tr><th style="${TH}">Candidate</th><th style="${TH}">Job</th><th style="${TH}">Why they are stuck</th><th style="${TH}">Days</th><th style="${TH}">Next action</th></tr>`;
+  html += `<tr><th style="${TH}">Candidate</th><th style="${TH}">Email</th><th style="${TH}">Job</th><th style="${TH}">Why they are stuck</th><th style="${TH}">Days</th><th style="${TH}">Next action</th></tr>`;
   for (const a of list) {
+    // A little over the limit is amber, well over is red: the whole row is tinted so the worst cases stand out.
+    const tone = a.overdue <= MILD_DAYS ? AMBER.text : RED.text;
+    const tint = a.overdue <= MILD_DAYS ? AMBER.tint : RED.tint;
+    const bar = a.overdue <= MILD_DAYS ? AMBER.bar : RED.bar;
+    const cell = `${TD}background:${tint};`;
     html += '<tr>';
-    html += `<td style="${TD}">${candidateCell(a)}</td>`;
-    html += `<td style="${TD}">${esc(a.job)}<div style="color:#555;font-size:12px;">${esc(a.urgencyLabel)} job</div></td>`;
-    html += `<td style="${TD}"><div style="font-weight:600;">${esc(a.status)}</div><div>${esc(a.why)}</div></td>`;
-    // a little over the limit is amber, well over is red, so the worst cases stand out
-    const tone = a.overdue <= 3 ? '#b54708' : '#b42318';
-    html += `<td style="${TD}white-space:nowrap;"><div style="font-weight:700;font-size:15px;color:${tone};">${a.days} days</div><div style="color:#555;font-size:12px;">limit ${a.limit}, over by ${a.overdue}</div></td>`;
-    html += `<td style="${TD}">${esc(a.action)}</td>`;
+    html += `<td style="${cell}border-left:5px solid ${bar};">${candidateCell(a)}</td>`;
+    html += emailCell(a, cell);
+    html += `<td style="${cell}">${esc(a.job)}<div style="color:#555;font-size:12px;">${esc(a.urgencyLabel)} job</div></td>`;
+    html += `<td style="${cell}"><div style="font-weight:600;">${esc(a.status)}</div><div>${esc(a.why)}</div></td>`;
+    html += `<td style="${cell}white-space:nowrap;"><div style="font-weight:700;font-size:15px;color:${tone};">${a.days} days</div><div style="color:#555;font-size:12px;">limit ${a.limit}, over by ${a.overdue}</div></td>`;
+    html += `<td style="${cell}">${esc(a.action)}</td>`;
     html += '</tr>';
   }
   return html + '</table>';
@@ -1323,10 +1284,11 @@ function stuckTable(list) {
 
 function cantTellTable(list) {
   let html = `<table style="border-collapse:collapse;width:100%;max-width:980px;${FONT}">`;
-  html += `<tr><th style="${TH}">Candidate</th><th style="${TH}">Job</th><th style="${TH}">Status</th><th style="${TH}">Problem</th></tr>`;
+  html += `<tr><th style="${TH}">Candidate</th><th style="${TH}">Email</th><th style="${TH}">Job</th><th style="${TH}">Status</th><th style="${TH}">Problem</th></tr>`;
   for (const a of list) {
     html += '<tr>';
     html += `<td style="${TD}">${candidateCell(a)}</td>`;
+    html += emailCell(a, TD);
     html += `<td style="${TD}">${esc(a.job)}</td>`;
     html += `<td style="${TD}">${esc(a.status)}</td>`;
     html += `<td style="${TD}">${esc(a.problem)}. ${esc(a.action)}.</td>`;
@@ -1345,6 +1307,12 @@ function managerEmailHtml(group, report) {
     ? `${n} ${plural(n, 'candidate is', 'candidates are')} waiting on you, most overdue first.`
     : 'Nothing is stuck. No action needed.';
   html += '</p>';
+  if (n) {
+    html += `<p style="${FONT}font-size:12px;color:#555;margin:0 0 10px 0;">`;
+    html += `<span style="display:inline-block;width:10px;height:10px;background:${AMBER.bar};margin-right:4px;"></span>Amber: up to ${MILD_DAYS} days over the limit. `;
+    html += `<span style="display:inline-block;width:10px;height:10px;background:${RED.bar};margin:0 4px 0 10px;"></span>Red: more than ${MILD_DAYS} days over.`;
+    html += '</p>';
+  }
   if (n) html += stuckTable(group.stuck);
   if (group.cantTell.length) {
     html += `<h3 style="${FONT}font-size:14px;margin:20px 0 4px 0;">Could not check (${group.cantTell.length})</h3>`;
@@ -1416,6 +1384,14 @@ function emailBodyText(group, report, maxEncoded = 1400) {
 
 function mailtoUrl(to, subject, body) {
   return `mailto:${encodeURIComponent(to || '').replace(/%40/g, '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+// A list with more rows than this is too long to read in an email (stuck plus could-not-check candidates),
+// so the page switches the email buttons off and offers the CSV download only.
+const EMAIL_MAX_ROWS = 10;
+
+function tooLongForEmail(group) {
+  return group.stuck.length + group.cantTell.length > EMAIL_MAX_ROWS;
 }
 
 function safeFileName(text) {
@@ -1997,11 +1973,29 @@ function stepPanel(g) {
   );
 }
 
+// More than EMAIL_MAX_ROWS rows is too long to read in an email: no email buttons, the CSV is the way to share it.
+function longListBar(g, r) {
+  const rows = g.stuck.length + g.cantTell.length;
+  const why = `${rows.toLocaleString('en-US')} candidates is too many to read in an email (the limit is ${EMAIL_MAX_ROWS}).`;
+  return h(
+    'div',
+    { class: 'actions toolong' },
+    h('div', { class: 'toolong-note', role: 'note' }, h('strong', {}, why), ' Download the CSV instead: open it in a spreadsheet, or attach it to your own email.'),
+    h('button', { class: 'btn', type: 'button', disabled: true, title: 'Too long for an email. Use Download CSV.' }, 'Open in email'),
+    h('button', { class: 'btn', type: 'button', disabled: true, title: 'Too long for an email. Use Download CSV.' }, 'Copy for email'),
+    h('button', { class: 'btn' + (state.sent[g.key] ? '' : ' primary'), type: 'button', onclick: () => download(fileBase(g) + '.csv', managerCsv(g), 'text/csv;charset=utf-8') }, 'Download CSV'),
+    h('span', { class: 'spacer' }),
+    h('button', { class: 'btn ghost', type: 'button', onclick: () => markSent(g, !state.sent[g.key]) }, state.sent[g.key] ? '\u2713 Marked as sent (undo)' : 'Mark as sent')
+  );
+}
+
 function actionsBar(g, r) {
   const nothing = g.stuck.length === 0 && g.cantTell.length === 0;
   if (nothing) {
     return h('div', { class: 'actions quiet' }, g.isUnassigned ? 'Nothing to do here.' : `Nothing is stuck for ${g.name}, so there is nothing to send this week.`);
   }
+
+  if (tooLongForEmail(g)) return longListBar(g, r);
 
   const saved = state.settings.emails[g.key] || '';
   const REMEMBER = 'type it once, it is remembered';

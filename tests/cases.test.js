@@ -70,13 +70,17 @@ for (const c of CASES) {
     if (ex.managerNames) assert.deepEqual(sorted(report.managers.filter((m) => !m.isUnassigned).map((m) => m.name)), sorted(ex.managerNames));
     if (ex.names) assert.deepEqual(sorted(prepared.apps.map((a) => a.name)), sorted(ex.names));
     const app = (name) => prepared.apps.find((a) => a.name === name);
+    for (const [code, text] of Object.entries(ex.warningItemHas || {})) assert.ok(prepared.warnings.find((w) => w.code === code).items.some((i) => i.text.includes(text)), `a ${code} item should say "${text}"`);
     for (const [n, iso] of Object.entries(ex.dates || {})) assert.equal(app(n).iso, iso, `date of ${n}`);
     for (const [n, e] of Object.entries(ex.emails || {})) assert.equal(app(n).email, e, `email of ${n}`);
     for (const [n, j] of Object.entries(ex.jobs || {})) assert.equal(app(n).job, j, `job of ${n}`);
     for (const [n, s] of Object.entries(ex.statuses || {})) assert.equal(app(n).statusRaw, s, `status of ${n}`);
     const judged = report.managers.flatMap((m) => [...m.stuck, ...m.cantTell]);
+    for (const [n, text] of Object.entries(ex.problems || {})) {
+      if (text === undefined) continue;
+      assert.ok(judged.find((a) => a.name === n).problem.includes(text), `problem for ${n} should say "${text}"`);
+    }
     for (const [n, d] of Object.entries(ex.days || {})) assert.equal(judged.find((a) => a.name === n).days, d, `days of ${n}`);
-    if (ex.dateOrder) assert.equal(prepared.meta.dateOrder.order, ex.dateOrder);
     if (ex.delimiter) assert.equal(prepared.meta.delimiter, ex.delimiter);
     if (ex.encoding) assert.equal(prepared.meta.encoding, ex.encoding);
     if (ex.unknownColumns) assert.deepEqual(prepared.meta.unknownColumns, ex.unknownColumns);

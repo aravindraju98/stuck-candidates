@@ -3,7 +3,7 @@ import { cleanText, keyOf, isBlankLike, plural } from './text.js';
 import { decodeBytes } from './input.js';
 import { parseCsv, delimiterName } from './csv.js';
 import { mapColumns } from './columns.js';
-import { inferOrder, parseDate, daysBetween, prettyDate } from './dates.js';
+import { parseDate, looksDayMonth, daysBetween, prettyDate } from './dates.js';
 import { findRule, limitFor, DEFAULT_URGENCY, normalizeUrgency, URGENCY_LABELS } from './rules.js';
 
 export const UNASSIGNED_KEY = '__unassigned__';
@@ -71,10 +71,6 @@ export function prepare(text, options = {}) {
   const ix = cols.index;
   const cell = (cells, field) => (field in ix && ix[field] < cells.length ? cleanText(cells[ix[field]]) : '');
 
-  // Decide month/day or day/month from the whole file before reading any single date.
-  const rawDates = dataRecords.map((r) => cell(r.cells, 'date'));
-  const order = inferOrder(rawDates);
-
   const width = header.cells.length;
   const rows = [];
   for (const rec of dataRecords) {
@@ -104,41 +100,23 @@ export function prepare(text, options = {}) {
     if (!row.dateRaw) {
       row.dateProblem = 'blank';
     } else {
-      const d = parseDate(row.dateRaw, order.order);
+      const d = parseDate(row.dateRaw);
       if (d.error) {
         row.dateProblem = 'unreadable';
       } else {
         row.iso = d.iso;
-        if (d.ambiguous) row.ambiguousDate = true;
       }
     }
     rows.push(row);
   }
 
-  // ----- warnings that explain the dates -----
-  const orderLabel = order.order === 'MDY' ? 'month/day/year (US)' : 'day/month/year';
-  if (order.proofMDY && order.proofDMY) {
-    warnings.add('date_conflict', 'warn', 'Dates in the file disagree about month/day versus day/month', null, `Some dates only work as month/day and others only as day/month. Used ${orderLabel} where it was unclear.`);
-  }
-  const ambiguousRows = rows.filter((r) => r.ambiguousDate);
-  if (ambiguousRows.length) {
-    const why = order.assumed
-      ? `No date in the file proves the order, so I assumed ${orderLabel}.`
-      : `Read as ${orderLabel}, because other dates in the file only work that way.`;
-    warnings.add(
-      'ambiguous_dates',
-      'info',
-      `${ambiguousRows.length} ${plural(ambiguousRows.length, 'date')} could be read two ways. ${why}`,
-      null,
-      ''
-    );
-    ambiguousRows.forEach((r) => warnings.add('ambiguous_dates', 'info', '', r.line, `row ${r.line}: ${r.dateRaw}`));
-  }
-
   // ----- blank / unreadable / unknown -----
   for (const r of rows) {
     if (r.dateProblem === 'blank') warnings.add('no_date', 'warn', 'Rows with no status date (cannot tell how long they have waited)', r.line, `row ${r.line}: ${r.name || r.email || '(no name)'}`);
-    if (r.dateProblem === 'unreadable') warnings.add('bad_date', 'warn', 'Rows with a date I could not read', r.line, `row ${r.line}: "${r.dateRaw}"`);
+    if (r.dateProblem === 'unreadable') {
+      const hint = looksDayMonth(r.dateRaw) ? ' (looks like day/month/year, but dates are read as month/day/year)' : '';
+      warnings.add('bad_date', 'warn', 'Rows with a date I could not read (dates are read as month/day/year)', r.line, `row ${r.line}: "${r.dateRaw}"${hint}`);
+    }
     if (!r.managerRaw) warnings.add('no_manager', 'warn', 'Rows with no hiring manager (listed under Unassigned)', r.line, `row ${r.line}: ${r.name || r.email || '(no name)'}, ${r.job || 'no job'}`);
     if (!r.rule) warnings.add('unknown_status', 'warn', 'Rows with a status I do not recognise', r.line, `row ${r.line}: "${r.statusRaw || '(blank)'}"`);
     if (!r.name && !r.email) warnings.add('no_identity', 'warn', 'Rows with no candidate name or email', r.line, `row ${r.line}`);
@@ -194,7 +172,7 @@ export function prepare(text, options = {}) {
       rowsIn: rows.length,
       columnsUsed: Object.keys(ix),
       unknownColumns: cols.unknown,
-      dateOrder: order,
+      dateFormat: 'month/day/year (US)',
       multiJobPeople: multiJob,
     },
     apps,
@@ -387,7 +365,7 @@ function judge(a, asOf, urgencyByJob) {
   }
   if (!a.iso) {
     out.verdict = 'cant_tell';
-    out.problem = a.dateProblem === 'unreadable' ? `Status date "${a.dateRaw}" could not be read` : 'No status date';
+    out.problem = a.dateProblem === 'unreadable' ? `Status date "${a.dateRaw}" could not be read as a month/day/year date` : 'No status date';
     out.action = 'Check the date in Discovered, then re-export';
     out.why = a.rule.reason;
     return out;
@@ -396,8 +374,9 @@ function judge(a, asOf, urgencyByJob) {
   out.days = days;
   if (days < 0) {
     out.verdict = 'cant_tell';
-    out.problem = `Status date (${prettyDate(a.iso)}) is after the report date`;
-    out.action = 'Check the date in Discovered, or change the "as of" date';
+    const ahead = -days;
+    out.problem = `Status date (${prettyDate(a.iso)}) is ${ahead} ${plural(ahead, 'day')} in the future`;
+    out.action = 'Check the status date';
     out.why = a.rule.reason;
     return out;
   }

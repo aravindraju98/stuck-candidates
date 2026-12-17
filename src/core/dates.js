@@ -21,82 +21,40 @@ function fullYear(y) {
 }
 
 const RE_ISO = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s,].*)?$/;
-const RE_NUM = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?:[T\s,].*)?$/;
+const RE_NUM = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4}|\d{2})(?:[T\s,].*)?$/; // month/day/year; dots are not US style, so 12.11.2026 is refused
 const RE_DMY_TEXT = /^(?:[A-Za-z]{3,9},?\s+)?(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]+([A-Za-z]{3,9})\.?[\s\-/.,]+(\d{4}|\d{2})(?:[T\s,].*)?$/;
 const RE_MDY_TEXT = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?:[T\s,].*)?$/;
 const RE_SERIAL = /^(\d{5})(?:\.\d+)?$/;
 
-// Look at every slash/dash date in the file to decide whether it is month/day or day/month.
-// A value like 11/25/2026 can only be month/day. 25/11/2026 can only be day/month.
-// Returns { order: 'MDY' | 'DMY', proofMDY, proofDMY, ambiguousCount, assumed }.
-export function inferOrder(rawDates) {
-  let proofMDY = 0;
-  let proofDMY = 0;
-  let ambiguousCount = 0;
-  for (const raw of rawDates) {
-    const m = RE_NUM.exec(cleanText(raw));
-    if (!m) continue;
-    const a = +m[1];
-    const b = +m[2];
-    if (a > 12 && b <= 12) proofDMY++;
-    else if (b > 12 && a <= 12) proofMDY++;
-    else if (a <= 12 && b <= 12 && a !== b) ambiguousCount++;
-  }
-  let order = 'MDY';
-  let assumed = false;
-  if (proofDMY > proofMDY) order = 'DMY';
-  else if (proofDMY === proofMDY) assumed = ambiguousCount > 0; // no proof either way: we are guessing
-  return { order, proofMDY, proofDMY, ambiguousCount, assumed };
-}
-
-// Read one date. Returns { iso: 'YYYY-MM-DD', ambiguous } or { error: true }.
-export function parseDate(raw, order = 'MDY') {
+// Dates from Discovered are US format: month/day/year. `11/12/2026` is 12 November 2026.
+// This is an assumption (see the README), so it is never worked out from the file:
+// a value that cannot be month/day/year (for example 25/11/2026) is NOT reinterpreted, it is reported as unreadable.
+// Read one date. Returns { iso: 'YYYY-MM-DD' } or { error: true }.
+export function parseDate(raw) {
   const s = cleanText(raw);
   if (!s) return { error: true };
   let m;
 
   if ((m = RE_ISO.exec(s))) {
     const iso = make(+m[1], +m[2], +m[3]);
-    return iso ? { iso, ambiguous: false } : { error: true };
+    return iso ? { iso } : { error: true };
   }
 
   if ((m = RE_NUM.exec(s))) {
-    const a = +m[1];
-    const b = +m[2];
-    const y = fullYear(+m[3]);
-    let month;
-    let day;
-    let ambiguous = false;
-    if (a > 12) {
-      day = a;
-      month = b;
-    } else if (b > 12) {
-      month = a;
-      day = b;
-    } else {
-      ambiguous = a !== b;
-      if (order === 'DMY') {
-        day = a;
-        month = b;
-      } else {
-        month = a;
-        day = b;
-      }
-    }
-    const iso = make(y, month, day);
-    return iso ? { iso, ambiguous } : { error: true };
+    const iso = make(fullYear(+m[3]), +m[1], +m[2]); // month first, then day
+    return iso ? { iso } : { error: true };
   }
 
   if ((m = RE_DMY_TEXT.exec(s))) {
     const month = MONTHS[m[2].slice(0, 3).toLowerCase()];
     const iso = month ? make(fullYear(+m[3]), month, +m[1]) : null;
-    return iso ? { iso, ambiguous: false } : { error: true };
+    return iso ? { iso } : { error: true };
   }
 
   if ((m = RE_MDY_TEXT.exec(s))) {
     const month = MONTHS[m[1].slice(0, 3).toLowerCase()];
     const iso = month ? make(+m[3], month, +m[2]) : null;
-    return iso ? { iso, ambiguous: false } : { error: true };
+    return iso ? { iso } : { error: true };
   }
 
   if ((m = RE_SERIAL.exec(s))) {
@@ -105,11 +63,17 @@ export function parseDate(raw, order = 'MDY') {
     if (serial >= 25000 && serial <= 80000) {
       const dt = new Date(Date.UTC(1899, 11, 30) + serial * 86400000);
       const iso = make(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
-      return iso ? { iso, ambiguous: false } : { error: true };
+      return iso ? { iso } : { error: true };
     }
   }
 
   return { error: true };
+}
+
+// A number-and-slash date that only makes sense as day/month (25/11/2026). Used to explain why it was refused.
+export function looksDayMonth(raw) {
+  const m = RE_NUM.exec(cleanText(raw));
+  return !!m && +m[1] > 12 && +m[2] <= 12;
 }
 
 export function dayNumber(iso) {

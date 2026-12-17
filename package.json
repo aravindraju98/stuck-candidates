@@ -13,9 +13,16 @@
     "benchmark:browser": "node tests/benchmark-browser.mjs",
     "make-big-file": "node tests/make-big-file.js",
     "test:ui": "node tests/ui-check.mjs",
-    "pretest": "node tests/make-fixtures.js"
+    "pretest": "node tests/make-fixtures.js",
+    "make-datasets": "node tests/make-messy-datasets.js",
+    "make-stuck-10k": "node tests/make-stuck-10k.js",
+    "test:e2e": "node tests/e2e-10k.mjs",
+    "release": "node build/release.js"
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.0"
   }
 }

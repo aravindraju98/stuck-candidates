@@ -572,11 +572,29 @@ function stepPanel(g) {
   );
 }
 
+// More than EMAIL_MAX_ROWS rows is too long to read in an email: no email buttons, the CSV is the way to share it.
+function longListBar(g, r) {
+  const rows = g.stuck.length + g.cantTell.length;
+  const why = `${rows.toLocaleString('en-US')} candidates is too many to read in an email (the limit is ${EMAIL_MAX_ROWS}).`;
+  return h(
+    'div',
+    { class: 'actions toolong' },
+    h('div', { class: 'toolong-note', role: 'note' }, h('strong', {}, why), ' Download the CSV instead: open it in a spreadsheet, or attach it to your own email.'),
+    h('button', { class: 'btn', type: 'button', disabled: true, title: 'Too long for an email. Use Download CSV.' }, 'Open in email'),
+    h('button', { class: 'btn', type: 'button', disabled: true, title: 'Too long for an email. Use Download CSV.' }, 'Copy for email'),
+    h('button', { class: 'btn' + (state.sent[g.key] ? '' : ' primary'), type: 'button', onclick: () => download(fileBase(g) + '.csv', managerCsv(g), 'text/csv;charset=utf-8') }, 'Download CSV'),
+    h('span', { class: 'spacer' }),
+    h('button', { class: 'btn ghost', type: 'button', onclick: () => markSent(g, !state.sent[g.key]) }, state.sent[g.key] ? '\u2713 Marked as sent (undo)' : 'Mark as sent')
+  );
+}
+
 function actionsBar(g, r) {
   const nothing = g.stuck.length === 0 && g.cantTell.length === 0;
   if (nothing) {
     return h('div', { class: 'actions quiet' }, g.isUnassigned ? 'Nothing to do here.' : `Nothing is stuck for ${g.name}, so there is nothing to send this week.`);
   }
+
+  if (tooLongForEmail(g)) return longListBar(g, r);
 
   const saved = state.settings.emails[g.key] || '';
   const REMEMBER = 'type it once, it is remembered';
